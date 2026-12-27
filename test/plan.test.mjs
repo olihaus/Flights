@@ -144,6 +144,11 @@ test('Dienstplan: Zugriff nur mit Code', async () => {
   assert.equal((await q()).status, 401); assert.equal((await q('falsch')).status, 401); assert.equal((await q('geheim-1234')).status, 200); assert.equal(u, 'https://k/x');
   const post = v => h(new Request('http://x/', { method: 'POST', headers: { 'x-roster-code': 'geheim-1234', 'x-only': v } }));
   await post('1'); assert.equal((await readDuty()).only, true); await q('geheim-1234'); assert.equal((await readDuty()).only, true); await post('0'); assert.equal((await readDuty()).only, false);
+  const guest = (m = 'GET', c = 'gast-5678') => h(new Request('http://x/', { method: m, headers: { 'x-roster-code': c, 'x-only': '1' } }));
+  assert.equal((await guest()).status, 401); process.env.ROSTER_GUEST_CODE = 'kurz'; assert.equal((await guest('GET', 'kurz')).status, 401);
+  process.env.ROSTER_GUEST_CODE = 'gast-5678'; process.env.ROSTER_NAME = 'Max'; const before = JSON.stringify(await readDuty());
+  const gj = await (await guest('POST')).json(); assert.deepEqual([gj.guest, gj.name, Array.isArray(gj.flights)], [true, 'Max', true]); assert.equal(JSON.stringify(await readDuty()), before);
+  assert.equal((await (await q('geheim-1234')).json()).guest, false);
   via(async () => new Response('<html>')); assert.equal((await q('geheim-1234')).status, 502); globalThis.fetch = f0; await srv.stop();
 });
 

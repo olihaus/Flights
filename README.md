@@ -17,9 +17,11 @@ Vorschau mit erfundenen Daten: `/?demo=1`
 Quelle ist der iPhone-Kalender, in den die AIMS-eCrew-App den Dienstplan schreibt.
 1. iPhone: Kalender-App, unten «Kalender», beim Dienstplan-Kalender auf (i), «Öffentlicher Kalender» einschalten, «Link teilen», kopieren.
 2. Netlify, Environment variables: `ROSTER_ICS_URL` = dieser Link, `ROSTER_CODE` = eigener Code mit mindestens 8 Zeichen.
-3. Neu deployen, in der App «Mein Dienst» antippen und den Code einmal pro Gerät eingeben.
+3. Neu deployen, in der App «Dienstplan» antippen und den Code einmal pro Gerät eingeben.
 
 **Nur meine Flüge:** Im gleichen Fenster einschaltbar. Karte, Tafel und Flotte zeigen dann nur eigene Flüge (Tafel: alle kommenden). Positionen werden nur rund um diese Flüge abgefragt, auch im Hintergrund. Die Anzeige gilt pro Gerät, die Hintergrundprüfung für die ganze App (es zählt die zuletzt gespeicherte Einstellung).
+
+**Gäste:** `ROSTER_GUEST_CODE` (mindestens 8 Zeichen, anders als `ROSTER_CODE`) und `ROSTER_NAME` (angezeigter Name) setzen und neu deployen. Gäste sehen dieselben Flüge, können aber keine Einstellungen der App ändern. Zum Sperren den Gäste-Code ändern oder löschen und neu deployen; bereits geladene Flüge verschwinden beim nächsten Abruf.
 
 Der Kalenderlink ist ohne Passwort lesbar: nur in Netlify eintragen, nie ins Repo. Zum Widerrufen «Öffentlicher Kalender» wieder ausschalten.
 Übernommen werden nur Flüge. Standby, SIM, Kurse und verfügbare Tage bleiben weg.

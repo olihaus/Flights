@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" },
+  "scripts": { "test": "node --test --test-force-exit" },
   "dependencies": { "@netlify/blobs": "^11.1.15" }
 }
