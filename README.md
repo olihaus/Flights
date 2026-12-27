@@ -1,0 +1,45 @@
+# Chair Flüge live
+
+Vollbild-Anzeige für die Flotte von Chair Airlines: Live-Karte, Flugtafel, Flotte, Tagesstatistik.
+
+## Aufschalten (nur Browser nötig)
+1. Auf GitHub ein neues **privates** Repo anlegen, z.B. `chair-flights`. ZIP entpacken und den ganzen Inhalt per «Add file, Upload files» hochladen.
+2. In Netlify «Add new project, Import an existing project» und das Repo wählen. Die Einstellungen kommen aus `netlify.toml`.
+3. Ab jetzt läuft die Live-Karte (ADS-B, ohne Key).
+4. Für Zeiten und Verspätungen bei FlightAware einen AeroAPI-Key lösen (Stufe Personal) und in Netlify unter «Environment variables» eintragen:
+   - `AEROAPI_KEY` = dein Key
+   - `AEROAPI_MONTHLY_USD` = Kostengrenze pro Monat (optional, Standard 4.5)
+5. Danach neu deployen, damit die Variablen gelten.
+
+Vorschau mit erfundenen Daten: `/?demo=1`
+
+## Eigene Flüge hervorheben (Dienstplan)
+Quelle ist der iPhone-Kalender, in den die AIMS-eCrew-App den Dienstplan schreibt.
+1. iPhone: Kalender-App, unten «Kalender», beim Dienstplan-Kalender auf (i), «Öffentlicher Kalender» einschalten, «Link teilen», kopieren.
+2. Netlify, Environment variables: `ROSTER_ICS_URL` = dieser Link, `ROSTER_CODE` = eigener Code mit mindestens 8 Zeichen.
+3. Neu deployen, in der App «Mein Dienst» antippen und den Code einmal pro Gerät eingeben.
+
+**Nur meine Flüge:** Im gleichen Fenster einschaltbar. Karte, Tafel und Flotte zeigen dann nur eigene Flüge (Tafel: alle kommenden). Positionen werden nur rund um diese Flüge abgefragt, auch im Hintergrund. Die Anzeige gilt pro Gerät, die Hintergrundprüfung für die ganze App (es zählt die zuletzt gespeicherte Einstellung).
+
+Der Kalenderlink ist ohne Passwort lesbar: nur in Netlify eintragen, nie ins Repo. Zum Widerrufen «Öffentlicher Kalender» wieder ausschalten.
+Übernommen werden nur Flüge. Standby, SIM, Kurse und verfügbare Tage bleiben weg.
+
+## Kosten
+FlightAware verrechnet 0.005 USD pro Abfrageseite. Die Anzeige verteilt die Abfragen über den Tag und stoppt an der Monatsgrenze.
+Der Zähler erfasst nur Abfragen dieser App. Die Preise können ändern, Konstante `PRICE` in `netlify/lib/plan.mjs`.
+## Verspätung und Blockzeiten
+Verspätung = Off-Block gegen STD und On-Block gegen STA. Quelle in dieser Reihenfolge:
+1. Off-/On-Block von FlightAware
+2. ADS-B am Boden: erste Bewegung weg vom Standplatz, letzter Halt nach der Landung (mit ≈ markiert)
+3. Runway-Zeit und geplante Rollzeit (mit ≈ markiert)
+
+`watch.mjs` erfasst das auch bei geschlossener Anzeige: alle 5 Minuten, rund um fällige Abflüge alle 2 Minuten (3 bis 24 Uhr UTC). Die Abflugfenster kommen aus dem Flugplan, der dafür einmal pro Tag bei FlightAware geholt wird. Ohne FlightAware-Key: ↗ Start, ↘ Landung (Runway-Zeiten).
+
+## Nutzungsrechte
+adsb.fi und FlightAware Personal sind nur für private Nutzung. Für eine Anzeige im Betrieb braucht es andere Verträge.
+
+## Flotte ändern
+`netlify/lib/fleet.mjs` (Registration, Mode-S-Hex, Typ) und `public/config.js`. Gemietete Flugzeuge fremder Betreiber erscheinen auf der Karte erst, wenn sie dort eingetragen sind.
+
+## Quellen
+Karte: Natural Earth. Bibliothek: Leaflet. Schrift: B612. Strecken ohne Flugplan-Key: adsbdb.com.

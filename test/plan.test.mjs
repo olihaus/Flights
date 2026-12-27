@@ -1,0 +1,154 @@
+import test from 'node:test'; import assert from 'node:assert';
+import { decide, merge, charge, dayKey, applyMoves, present, slim, fromMove } from '../netlify/lib/plan.mjs';
+import { normalise, detect, due } from '../netlify/lib/track.mjs';
+const H = 36e5, M = 6e4, z = x => new Date(x).toISOString();
+
+function month(seen, PD = 24) { // seen: Anteil der per ADS-B erkannten Flüge
+  const st = {}, t0 = Date.parse('2026-07-01T00:00:00+02:00'); let calls = 0; const lag = [];
+  const all = Array.from({ length: 31 * PD }, (_, n) => { const d = Math.floor(n / PD), i = n % PD, s = t0 + d * 24 * H + 5 * H + i * (16.8 / PD) * H;
+    return { fa_flight_id: `${d}-${i}`, ident: 'CSW' + i, registration: 'HB-JOK', scheduled_out: z(s), scheduled_off: z(s + 6e5), estimated_off: z(s + 9e5), scheduled_on: z(s + 2.5 * H), estimated_on: z(s + 2.5 * H), scheduled_in: z(s + 2.6 * H), s, vis: (n * 7919 % 100) / 100 < seen }; });
+  for (let t = t0; t < t0 + 31 * 24 * H; t += 5 * M) {
+    const cur = all.filter(f => Math.abs(f.s - t) < 40 * H), moves = cur.filter(f => f.vis && f.s + 9e5 < t).map(f => ({ reg: 'HB-JOK', cs: f.ident, t: f.s + 9e5, off: f.s + 9e5, on: f.s + 2.5 * H < t ? f.s + 2.5 * H : null }));
+    applyMoves(st.flights, moves); const p = decide(st, t, 4.5);
+    for (const k of p.calls) {
+      const l = cur.filter(f => k === 'scheduled' ? f.s > t && f.s < t + (p.full ? 26 : 5) * H : k === 'enroute' ? f.s + 9e5 < t && f.s + 2.5 * H > t : f.s + 2.5 * H < t && f.s + 2.5 * H > Math.max(t - 26 * H, (st.at?.arrivals || 0) - 2 * H))
+        .map(f => k === 'scheduled' ? f : { ...f, actual_off: z(f.s + 9e5), ...(k === 'arrivals' ? { actual_on: z(f.s + 2.5 * H) } : {}) });
+      merge(st, k, l, t, p.full); charge(st, l.length > 15 ? 2 : 1); calls++;
+    }
+    applyMoves(st.flights, moves);
+    for (const f of Object.values(st.flights || {})) { const e = f.std + 9e5; if (e < t && !f.off && !f.aoff) lag.push([f.id, (t - e) / M]); }
+  }
+  const by = {}; for (const [k, v] of lag) by[k] = Math.max(by[k] || 0, v);
+  const v = all.map(f => by[f.fa_flight_id] || 0).sort((a, b) => a - b);
+  return { empfang: seen, calls, usd: +st.cost.spent.toFixed(2), medianMin: v[v.length >> 1], p90Min: v[Math.floor(v.length * .9)], maxMin: v.at(-1) };
+}
+test('Kostengrenze hält mit und ohne ADS-B-Empfang', () => { for (const [s, n] of [[1, 24], [.85, 24], [0, 24], [.85, 8]]) { const r = { fluege: n, ...month(s, n) }; console.log(JSON.stringify(r)); assert(r.usd <= 4.5); assert(r.calls > 100); } });
+test('Erschöpftes Budget stoppt alle Abfragen', () => assert.deepEqual(decide({ cost: { month: '2026-07', day: '2026-07-20', spent: 4.5, today: 0 } }, Date.parse('2026-07-20T10:00:00Z'), 4.5).calls, []));
+test('Tag folgt Zürcher Zeit', () => assert.equal(dayKey(Date.parse('2026-07-01T22:30:00Z')), '2026-07-02'));
+test('ADS-B normalisieren', () => { const r = normalise([{ hex: '4b193e', flight: 'CSW101  ', lat: 47, lon: 8, alt_baro: 'ground', seen_pos: 2 }, { hex: 'abc', lat: 1, lon: 1 }], 1e6); assert.equal(r['HB-JOO'].cs, 'CSW101'); assert.equal(Object.keys(r).length, 1); });
+
+// Flug ZRH-PRN: Start bei 0 min, Landung bei 110 min
+const ZRH = [47.465, 8.549], PRN = [42.573, 21.036], T = Date.parse('2026-07-10T08:00:00Z');
+function at(min, cs = 'CSW100') {
+  if (min < 0 || min > 110) { const p = min < 0 ? ZRH : PRN; return { reg: 'HB-JOK', lat: p[0], lon: p[1], ground: true, alt: 0, gs: 10, vs: 0, cs, t: T + min * M }; }
+  const p = min / 110, alt = Math.min(36000, 1400 + min * 2200, 1789 + (110 - min) * 1500);
+  return { reg: 'HB-JOK', lat: ZRH[0] + (PRN[0] - ZRH[0]) * p, lon: ZRH[1] + (PRN[1] - ZRH[1]) * p, ground: false, alt, gs: 420, vs: min < 16 ? 2200 : min > 87 ? -1500 : 0, cs, t: T + min * M };
+}
+function run(step, start, end, hide = () => false) { const st = {}; for (let m = start; m <= end; m += step) detect(st, hide(m) ? {} : { 'HB-JOK': at(m) }, T + m * M); return st; }
+const err = (a, b) => (a - (T + b * M)) / M;
+test('Start und Landung bei offener und geschlossener Anzeige', () => {
+  for (const [n, step] of [['20 s', 1 / 3], ['5 min', 5], ['10 min', 10]]) { const m = run(step, -21, 140).moves; assert.equal(m.length, 1); console.log(n, 'Fehler min', err(m[0].off, 0).toFixed(1), err(m[0].on, 110).toFixed(1)); assert(Math.abs(err(m[0].off, 0)) < (step > 5 ? 5 : 2)); assert(Math.abs(err(m[0].on, 110)) < (step > 5 ? 7 : 4)); assert.equal(m[0].from + m[0].to, 'ZRHPRN'); }
+});
+test('Signal im Endanflug verloren', () => { const m = run(1, -5, 150, x => x > 107).moves; assert.equal(m.length, 1); assert(m[0].onEst && Math.abs(err(m[0].on, 110)) < 6); });
+test('Kein Empfang ab Reiseflug: keine erfundene Landezeit', () => { const m = run(1, -5, 150, x => x > 60).moves; assert.equal(m[0].on, null); });
+test('App startet mitten im Flug: keine erfundene Startzeit', () => { const m = run(1, 50, 130).moves; assert.equal(m[0].off, null); assert(m[0].on); });
+test('Turnaround ohne Bodenempfang ergibt zwei Flüge', () => { const st = run(1, -5, 60); for (let m = 200; m < 210; m++) detect(st, { 'HB-JOK': { ...at(50, 'CSW101'), t: T + m * M } }, T + m * M); assert.equal(st.moves.length, 2); });
+test('Zuordnung: Callsign, Registration und Flüge ohne Plan', () => {
+  const f = (id, o, x) => slim({ fa_flight_id: id, ident: 'CSW' + id, registration: 'HB-JOK', origin: { code_iata: 'ZRH' }, destination: { code_iata: 'PRN' }, scheduled_out: z(T + o * M), scheduled_off: z(T + (o + 10) * M), scheduled_in: z(T + (o + 120) * M), ...x });
+  const fl = { a: f('100', -10), b: f('102', 600), c: f('104', 5, { cancelled: true }) };
+  const rest = applyMoves(fl, [{ reg: 'HB-JOK', cs: 'CSW7AB', t: T, off: T, on: null, from: 'ZRH', to: 'PRN' }, { reg: 'HB-JOP', cs: 'CSW901', t: T, off: T, on: null, from: 'BSL' }]);
+  assert.equal(fl.a.aoff, T); assert.equal(fl.b.aoff, null); assert.equal(rest.length, 1); assert.equal(present(fl.a).bo, T - 10 * M); assert(present(fl.a).boE); assert.equal(fromMove(rest[0]).iata, 'CS901');
+});
+
+// Bodenablauf: Transponder an bei -25, Pushback bei -15 (2 kt), Halt, Rollen, Start 0; Landung 110, Rollhalt 113-116, Standplatz 119, Transponder aus 121
+function gate(min) {
+  const mv = (p, d) => [p[0] + d / 60, p[1]], g = (p, gs) => ({ reg: 'HB-JOK', lat: p[0], lon: p[1], ground: true, alt: 0, gs, vs: 0, cs: 'CSW100', t: T + min * M });
+  if (min < -25 || min > 121) return null;
+  if (min < -15) return g(ZRH, 0);
+  if (min < -12) return g(mv(ZRH, (min + 15) * 2 / 60), 2);
+  if (min < -9) return g(mv(ZRH, .1), 0);
+  if (min < 0) return g(mv(ZRH, .1 + (min + 9) * .1), 12);
+  if (min <= 110) return at(min);
+  if (min < 113) return g(mv(PRN, (113 - min) * .2 + .4), 12);
+  if (min < 116) return g(mv(PRN, .4), 0);
+  if (min < 119) return g(mv(PRN, (119 - min) * .4 / 3), 8);
+  return g(PRN, 0);
+}
+test('Off-Block und On-Block aus Bodenbewegung', () => {
+  for (const [n, step] of [['20 s', 1 / 3], ['2 min', 2], ['5 min', 5], ['10 min', 10]]) {
+    const st = {}; for (let m = -40; m < 150; m += step) { const a = gate(m); detect(st, a ? { 'HB-JOK': a } : {}, T + m * M); }
+    const m = st.moves[0]; assert.equal(st.moves.length, 1);
+    console.log(n, 'Fehler Off-Block', m.bout && err(m.bout, -15).toFixed(1), 'On-Block', m.bin && err(m.bin, 119).toFixed(1));
+    if (step > 2) assert(m.bout == null || Math.abs(err(m.bout, -15)) < 5);
+    if (step <= 2) { assert(Math.abs(err(m.bout, -15)) <= 2.5); assert(Math.abs(err(m.bin, 119)) <= 2.5); }
+  }
+});
+test('Pushback vor dem Start zählt sofort als Off-Block', () => {
+  const st = {}; for (let m = -40; m < -5; m++) { const a = gate(m); detect(st, a ? { 'HB-JOK': a } : {}, T + m * M); }
+  const f = slim({ fa_flight_id: 'x', ident: 'CSW100', registration: 'HB-JOK', scheduled_out: z(T - 40 * M), scheduled_in: z(T + 100 * M) });
+  applyMoves({ x: f }, st.moves, st.bout); assert(Math.abs((present(f).bo - f.std) / M - 25) < 2);
+});
+test('FlightAware-Blockzeit geht vor', () => { const p = present({ std: 0, soff: 10, out: 5, about: 7, off: 20 }); assert.equal(p.bo, 5); assert.equal(p.boE, false); });
+
+test('Öffnen 6-mal am Tag kostet wenig bei FlightAware', () => {
+  const st = {}, t0 = Date.parse('2026-07-01T00:00:00+02:00'); let n = 0;
+  for (let d = 0; d < 31; d++) for (const h of [6, 9, 12, 15, 18, 21]) for (const q of [0, 10]) { const t = t0 + (d * 24 + h) * H + q * M; const p = decide(st, t, 4.5);
+    for (const k of p.calls) { const l = Array.from({ length: 24 }, (_, i) => t0 + d * 24 * H + (5 + i * .7) * H).filter(s => k === 'scheduled' ? s > t : k === 'enroute' ? s < t && s > t - 2.5 * H : s < t - 2.5 * H).map(s => ({ fa_flight_id: 'x' + s, ident: 'C', scheduled_out: z(s), scheduled_off: z(s + 6e5), scheduled_in: z(s + 2.6 * H), ...(k !== 'scheduled' && { actual_off: z(s + 6e5) }), ...(k === 'arrivals' && { actual_on: z(s + 2.5 * H) }) }));
+      merge(st, k, l, t, p.full); charge(st, l.length > 15 ? 2 : 1); n++; } }
+  console.log('Oeffnen empfang', n, st.cost.spent.toFixed(2)); assert(st.cost.spent < 4);
+});
+
+test('5-Minuten-Raster: Blockzeiten bei jeder Phasenlage', () => {
+  const o = [], i = [], t = [], l = []; let none = 0;
+  for (let ph = 0; ph < 5; ph += .25) { const st = {}; for (let m = -40 + ph; m < 150; m += 5) { const a = gate(m); detect(st, a ? { 'HB-JOK': a } : {}, T + m * M); }
+    const m = st.moves[0]; assert.equal(st.moves.length, 1); t.push(err(m.off, 0)); l.push(err(m.on, 110)); m.bout ? o.push(err(m.bout, -15)) : none++; m.bin ? i.push(err(m.bin, 119)) : none++; }
+  const r = x => x.length ? `${Math.min(...x).toFixed(1)}..${Math.max(...x).toFixed(1)} (n=${x.length})` : '-';
+  console.log('Raster Fehler Off-Block', r(o), 'On-Block', r(i), 'Start', r(t), 'Landung', r(l), 'ohne', none);
+  for (const x of [...o, ...i]) assert(Math.abs(x) <= 5);
+});
+
+test('Off-Block mit zufälligen Pushbacks', () => {
+  let seed = 7; const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * seed / 2147483647; };
+  const sim = (mode, n = 400) => { const e = []; let polls = 0, miss = 0;
+    for (let k = 0; k < n; k++) {
+      const kt = rnd(1.5, 4), dist = rnd(.05, .13), hold = rnd(1.5, 6), taxi = rnd(4, 12), xp = rnd(0, 8), delay = rnd(-5, 35), late = rnd(0, 10) < 1;
+      const tp = dist / kt * 60, off0 = tp + hold + taxi, B = T + delay * M; // Off-Block = B
+      const pos = t => { const m = (t - B) / M; if (m < (late ? .5 : -xp)) return null; const g = (d, gs) => ({ reg: 'HB-JOK', lat: ZRH[0] + d / 60, lon: ZRH[1], ground: true, alt: 0, gs, vs: 0, cs: 'CSW100', t });
+        if (m < 0) return g(0, 0); if (m < tp) return g(m * kt / 60, kt); if (m < tp + hold) return g(dist, 0); if (m < off0) return g(dist + (m - tp - hold) * .2, 12);
+        const a = at(Math.min(100, m - off0 + .01)); return { ...a, t }; };
+      const st = { polled: 0, last: { 'HB-JOK': { reg: 'HB-JOK', lat: ZRH[0], lon: ZRH[1], ground: true, alt: 0, gs: 0, t: T - 9 * H } }, park: { 'HB-JOK': { lat: ZRH[0], lon: ZRH[1], since: T - 10 * H, seen: T - 9 * H, gs: 0, gap: 0 } }, moves: [], bout: {} };
+      const fl = [{ reg: 'HB-JOK', std: T, etd: T }], ph = Math.floor(rnd(0, 10)) * M;
+      for (let t = T - 60 * M + ph; t < B + (off0 + 8) * M; t += (mode === 5 ? 5 : 2) * M) { if (mode !== 5 && !due(st, fl, t)) continue; polls++; const a = pos(t); detect(st, a ? { 'HB-JOK': a } : {}, t); st.polled = t; }
+      const m = st.moves[0]; m?.bout ? e.push(Math.abs(m.bout - B) / M) : miss++;
+    }
+    e.sort((a, b) => a - b); return { mode, median: +e[e.length >> 1].toFixed(1), p90: +e[Math.floor(e.length * .9)].toFixed(1), max: +e.at(-1).toFixed(1), miss, pollsProFlug: +(polls / n).toFixed(1) }; };
+  const alt = sim(5), neu = sim('adaptiv'); console.log('Pushback Fehler', JSON.stringify(alt), JSON.stringify(neu));
+  assert(neu.p90 <= alt.p90); assert(neu.p90 < 2);
+});
+
+import { parseRoster, activeDuty } from '../netlify/lib/roster.mjs';
+import { readFileSync } from 'node:fs';
+const ev = (sum, start, loc, desc) => `BEGIN:VEVENT\r\nSUMMARY:${sum}\r\n${start}\r\nDTEND;TZID=Europe/Zurich:20260712T235900\r\nLOCATION:${loc}\r\nDESCRIPTION:${desc}\\n\\n--- Created by the \r\n AIMS eCrew app ---\r\nEND:VEVENT\r\n`;
+const ICS = 'BEGIN:VCALENDAR\r\n' + ev('901  ZRH-PRN', 'DTSTART;TZID=Europe/Zurich:20260710T090000', '(0800Z-1005Z) ZRH', 'AC type: 320 · Tail: HB-JOK') + ev('XX9777  PRN-STR', 'DTSTART:20260710T110000Z', '(1100Z-1300Z) PRN', 'Tail: HB-JOK')
+  + ev('903  PRN-ZRH', 'DTSTART;TZID=Europe/Zurich:20260710T234500', '(2145Z-0005Z) PRN', 'x') + ev('SBY1 ZRH-ZRH', 'DTSTART:20260711T040000Z', '(0400Z-1300Z) ZRH', 'x') + ev('SIM  ZRH-ZRH', 'DTSTART:20260711T040000Z', '(0400Z-1300Z) ZRH', 'x') + 'BEGIN:VEVENT\r\nSUMMARY:123 ABC-DEF Paket\r\nDTSTART:20260711T040000Z\r\nEND:VEVENT\r\n';
+globalThis.window ||= {}; (0, eval)(readFileSync(new URL('../public/roster.js', import.meta.url), 'utf8'));
+test('Dienstplan: nur Flüge, STD statt Reporting', () => {
+  const r = parseRoster(ICS, T); assert.deepEqual(r.map(x => x.no), ['901', 'XX9777', '903']);
+  assert.equal(z(r[0].std), '2026-07-10T08:00:00.000Z'); assert.equal(z(r[0].sta), '2026-07-10T10:05:00.000Z'); assert.equal(r[0].reg, 'HB-JOK'); assert.equal(z(r[2].sta), '2026-07-11T00:05:00.000Z');
+});
+test('Dienstplan: Zuordnung', () => {
+  const r = parseRoster(ICS, T), mk = (id, iata, a, b, std, x) => ({ id, iata, from: { code: a }, to: { code: b }, std, reg: 'HB-JOS', ...x });
+  const m = window.mergeRoster([mk('a', 'CS901', 'ZRH', 'PRN', T), mk('gestern', 'CS901', 'ZRH', 'PRN', T - 24 * H), mk('b', 'CS905', 'ZRH', 'PRN', T + 1e6), { id: 'c', noplan: true, iata: 'ENT77X', reg: 'HB-JOK', from: { code: 'PRN' }, to: null, std: T + 3.5 * H, off: T + 3.5 * H, on: null, bo: null, bi: null }], r);
+  assert.deepEqual(m.filter(f => f.mine).map(f => f.iata), ['CS901', 'XX9777', 'CS903']); assert.equal(m.length, 5);
+  const c = m.find(f => f.id === 'c'); assert.equal(Math.round((c.bo - c.std) / M), 20);
+});
+test('Dienstplan: Zugriff nur mit Code', async () => {
+  const h = (await import('../netlify/functions/roster.mjs')).default, q = c => h(new Request('http://x/', { headers: c ? { 'x-roster-code': c } : {} })), f0 = globalThis.fetch;
+  const { BlobsServer } = await import('@netlify/blobs/server'), { mkdtempSync } = await import('node:fs');
+  const srv = new BlobsServer({ directory: mkdtempSync('/tmp/bl'), token: 'x', port: 0 }), { port } = await srv.start(), b = `http://localhost:${port}`;
+  process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: b, uncachedEdgeURL: b, token: 'x', siteID: 's', deployID: 'd' })).toString('base64');
+  const { readDuty } = await import('../netlify/lib/roster.mjs');
+  assert.equal((await q()).status, 503); process.env.ROSTER_ICS_URL = 'webcal://k/x'; process.env.ROSTER_CODE = 'geheim-1234';
+  let u; const via = fn => { globalThis.fetch = (a, o) => String(a.url || a).startsWith(b) ? f0(a, o) : fn(a); };
+  via(async a => { u = a; return new Response(ICS); });
+  assert.equal((await q()).status, 401); assert.equal((await q('falsch')).status, 401); assert.equal((await q('geheim-1234')).status, 200); assert.equal(u, 'https://k/x');
+  const post = v => h(new Request('http://x/', { method: 'POST', headers: { 'x-roster-code': 'geheim-1234', 'x-only': v } }));
+  await post('1'); assert.equal((await readDuty()).only, true); await q('geheim-1234'); assert.equal((await readDuty()).only, true); await post('0'); assert.equal((await readDuty()).only, false);
+  via(async () => new Response('<html>')); assert.equal((await q('geheim-1234')).status, 502); globalThis.fetch = f0; await srv.stop();
+});
+
+test('Nur meine Flüge: Zeitfenster', () => {
+  const f = [{ no: '901', from: 'ZRH', to: 'PRN', std: T, sta: T + 2 * H, reg: 'HB-JOK' }], a = (h, mv) => activeDuty(f, mv, T + h * H).length;
+  assert.deepEqual([a(-1), a(-.5), a(3), a(7)], [0, 1, 1, 0]);
+  assert.equal(a(3, [{ reg: 'HB-JOK', on: T + 2 * H, to: 'PRN' }]), 0); assert.equal(a(1, [{ reg: 'HB-JOK', on: T - H, to: 'ZRH' }]), 1);
+});

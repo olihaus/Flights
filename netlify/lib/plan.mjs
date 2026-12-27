@@ -1,0 +1,102 @@
+// Entscheidet, wann eine kostenpflichtige FlightAware-Abfrage nötig ist, und führt den Tagesstand.
+const MIN = 60e3, H = 3600e3;
+export const PRICE = 0.005; // USD pro Seite (15 Flüge) bei /operators/{id}/flights/{scheduled|enroute|arrivals}
+const ms = s => (s ? Date.parse(s) : null);
+
+const zparts = t => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+}).formatToParts(new Date(t)).map(p => [p.type, p.value]));
+export const dayKey = t => { const p = zparts(t); return `${p.year}-${p.month}-${p.day}`; };
+export const msIntoDay = t => { const p = zparts(t); return (+p.hour * 60 + +p.minute) * MIN; };
+
+export function slim(f) {
+  const ap = a => (a ? { code: a.code_iata || a.code_icao || a.code || null, city: a.city || a.name || null } : null);
+  return {
+    id: f.fa_flight_id || `${f.ident}-${f.scheduled_out || f.scheduled_off}`,
+    icao: f.ident_icao || f.ident, iata: f.ident_iata || null, atc: f.atc_ident || null, reg: f.registration || null,
+    from: ap(f.origin), to: ap(f.destination),
+    std: ms(f.scheduled_out) ?? ms(f.scheduled_off), etd: ms(f.estimated_out) ?? ms(f.estimated_off),
+    soff: ms(f.scheduled_off), son: ms(f.scheduled_on),
+    out: ms(f.actual_out), off: ms(f.actual_off), eoff: ms(f.estimated_off) ?? ms(f.scheduled_off),
+    sta: ms(f.scheduled_in) ?? ms(f.scheduled_on), eta: ms(f.estimated_in) ?? ms(f.estimated_on), eon: ms(f.estimated_on) ?? ms(f.scheduled_on),
+    on: ms(f.actual_on), in: ms(f.actual_in),
+    cancelled: !!f.cancelled, diverted: !!f.diverted,
+  };
+}
+
+export function merge(state, kind, list, now, full = true) {
+  state.flights ||= {};
+  for (const raw of list) { const f = slim(raw); if (f.std) state.flights[f.id] = { ...f, upd: now }; }
+  for (const [k, f] of Object.entries(state.flights)) if (now - f.std > 40 * H) delete state.flights[k];
+  (state.at ||= {})[kind] = now;
+  if (kind === 'scheduled' && full) state.at.full = now;
+}
+
+export function roll(state, now) {
+  const day = dayKey(now), month = day.slice(0, 7);
+  state.cost ||= {};
+  if (state.cost.month !== month) state.cost = { month, spent: 0, day, today: 0 };
+  if (state.cost.day !== day) { state.cost.day = day; state.cost.today = 0; }
+}
+export function charge(state, pages) { const c = Math.max(1, pages) * PRICE; state.cost.spent += c; state.cost.today += c; }
+
+export function decide(state, now, cap) {
+  roll(state, now);
+  const { spent, today, day } = state.cost, at = state.at || {};
+  const [y, m, d] = day.split('-').map(Number);
+  const daysLeft = new Date(y, m, 0).getDate() - d + 1;
+  const left = Math.min(cap - spent, (cap - (spent - today)) / daysLeft - today);
+  if (cap - spent < 2 * PRICE) return { calls: [], reason: 'budget' };
+  if (!at.enroute) return { calls: ['scheduled', 'enroute', 'arrivals'], full: true };
+  const full = !at.full || dayKey(at.full) !== day || now - at.full > 12 * H;
+  const calls = full ? ['scheduled'] : [];
+
+  // Drei Abfragearten teilen sich das Tagesbudget bis Mitternacht.
+  const left1 = (left - calls.length * 2 * PRICE) / PRICE;
+  const gap = left1 < 1 ? Infinity : Math.max(30 * MIN, 3 * (24 * H - msIntoDay(now)) / left1);
+  const since = k => now - (at[k] || 0);
+  const fl = Object.values(state.flights || {}).filter(f => !f.cancelled && !f.on);
+  const off = f => f.off || f.aoff;
+  // Abflug fällig, aber weder von ADS-B noch von FlightAware gesehen
+  if (since('enroute') > gap && fl.some(f => !off(f) && !f.aon && f.eoff + 20 * MIN < now && now - f.eoff < 8 * H)) calls.push('enroute');
+  // Landung fällig und nicht gesehen, sonst Blockzeiten gesammelt alle paar Stunden nachholen
+  if (since('arrivals') > gap && fl.some(f => !f.aon && (f.eon ?? f.sta) + 15 * MIN < now && (off(f) || f.sta + 20 * MIN < now))) calls.push('arrivals');
+  else if (since('arrivals') > Math.max(gap, 1.5 * H) && fl.some(f => f.aon && now - f.aon > 30 * MIN)) calls.push('arrivals');
+  // Neue Abflugprognosen für die nächsten Flüge
+  if (!full && since('scheduled') > Math.max(1.5 * gap, H) && fl.some(f => !off(f) && !f.aon && f.std - now < 3 * H && now - f.std < 3 * H)) calls.push('scheduled');
+  return { calls, full, reason: calls.length ? null : (left1 < 1 ? 'tagesbudget' : null) };
+}
+
+// Per ADS-B erkannte Starts und Landungen den Flügen zuordnen. Gibt nicht zuordenbare zurück.
+export function applyMoves(flights, moves, bout = {}) {
+  const list = Object.values(flights || {}).filter(f => !f.cancelled), used = new Set(), rest = [];
+  for (const f of list) { f.aoff = f.aon = f.about = f.abin = null; }
+  for (const m of moves) {
+    const ref = m.off ?? m.t, time = f => Math.abs(ref - (f.off ?? f.eoff ?? f.std));
+    const free = list.filter(f => !used.has(f.id));
+    const pick = (test, max) => free.filter(f => test(f) && time(f) < max).sort((a, b) => time(a) - time(b))[0];
+    const f = pick(x => m.cs && (x.icao === m.cs || x.atc === m.cs), 8 * H)
+      || pick(x => x.reg === m.reg && (!m.from || m.from === x.from?.code) && (!m.to || m.to === x.to?.code), 3 * H);
+    if (!f) { rest.push(m); continue; }
+    used.add(f.id); f.aoff = m.off ?? null; f.aon = m.on ?? null; f.about = m.bout ?? null; f.abin = m.bin ?? null; f.reg ||= m.reg;
+  }
+  // Pushback erkannt, aber noch nicht gestartet
+  for (const [reg, t] of Object.entries(bout)) {
+    const f = list.filter(x => x.reg === reg && !x.off && !x.aoff && !x.on && !x.aon && t > x.std - 45 * MIN && t - x.std < 6 * H).sort((a, b) => a.std - b.std).pop();
+    if (f) f.about = t;
+  }
+  return rest;
+}
+
+// Antwort für die Anzeige: FlightAware-Zeiten gehen vor, ADS-B füllt die Lücken.
+// Blockzeiten bo/bi: 1. FlightAware, 2. Bewegung am Boden (ADS-B), 3. Runway-Zeit mit geplanter Rollzeit. boE/biE = geschätzt.
+export function present(f) {
+  const off = f.off ?? f.aoff ?? null, on = f.on ?? f.aon ?? null;
+  const bo = f.out ?? f.about ?? (off && f.soff ? off - (f.soff - f.std) : null), bi = f.in ?? f.abin ?? (on && f.son && f.sta ? on + (f.sta - f.son) : null);
+  return { ...f, off, on, bo, bi, boE: !!bo && !f.out, biE: !!bi && !f.in };
+}
+export const fromMove = m => ({
+  id: `adsb-${m.reg}-${m.t}`, noplan: true, icao: m.cs || m.reg, iata: m.cs?.replace(/^CSW(?=\d+$)/, 'CS') || m.reg, reg: m.reg,
+  from: m.from ? { code: m.from } : null, to: m.to ? { code: m.to } : null, std: m.off ?? m.t, sta: null,
+  off: m.off ?? null, on: m.on, bo: m.bout ?? null, bi: m.bin ?? null, boE: true, biE: true, lost: m.closed && !m.on, cancelled: false, diverted: false,
+});
