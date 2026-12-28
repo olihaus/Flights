@@ -10,6 +10,11 @@ const zparts = t => Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
 export const dayKey = t => { const p = zparts(t); return `${p.year}-${p.month}-${p.day}`; };
 export const msIntoDay = t => { const p = zparts(t); return (+p.hour * 60 + +p.minute) * MIN; };
 
+// Ohne Empfang am Ziel (Pristina, Hurghada) meldet FlightAware die Landung zur Startzeit: verwerfen.
+function noSignal(s) {
+  if (s.on && s.off && s.on - s.off < 0.4 * Math.max(20 * MIN, (s.son ?? s.sta ?? s.off) - (s.soff ?? s.std))) { s.on = null; s.in = null; s.nosig = true; }
+  return s;
+}
 export function slim(f) {
   const ap = a => (a ? { code: a.code_iata || a.code_icao || a.code || null, city: a.city || a.name || null } : null);
   const s = {
@@ -23,11 +28,7 @@ export function slim(f) {
     on: ms(f.actual_on), in: ms(f.actual_in),
     cancelled: !!f.cancelled, diverted: !!f.diverted,
   };
-  // Ohne Empfang am Ziel (Pristina, Hurghada) meldet FlightAware die Landung zur Startzeit.
-  // Dann gilt die letzte Prognose als geschätzte Ankunft.
-  if (s.on && s.off && s.on - s.off < 0.4 * Math.max(20 * MIN, (s.son ?? s.sta ?? s.off) - (s.soff ?? s.std))) {
-    s.on = s.eon && s.eon - s.off > 20 * MIN ? s.eon : null; s.in = null; s.ein = s.on ? s.eta : null;
-  }
+  noSignal(s);
   // Startzeit genau gleich Planzeit und kein Off-Block: nur angenommen, keine Messung
   s.assumed = !!s.off && !s.out && s.off === s.soff;
   return s;
@@ -69,7 +70,7 @@ export function decide(state, now, cap) {
   const left1 = (left - calls.length * 2 * PRICE) / PRICE;
   const gap = left1 < 1 ? Infinity : Math.max(30 * MIN, 3 * (24 * H - msIntoDay(now)) / left1);
   const since = k => now - (at[k] || 0);
-  const fl = Object.values(state.flights || {}).filter(f => !f.cancelled && !f.on);
+  const fl = Object.values(state.flights || {}).filter(f => !f.cancelled && !f.on && !f.nosig);
   const off = f => f.off || f.aoff;
   // Abflug fällig, aber weder von ADS-B noch von FlightAware gesehen
   if (since('enroute') > gap && fl.some(f => !off(f) && !f.aon && f.eoff + 20 * MIN < now && now - f.eoff < 8 * H)) calls.push('enroute');
@@ -113,7 +114,10 @@ export function applyMoves(flights, moves, bout = {}) {
 // Blockzeiten bo/bi: 1. FlightAware, 2. Bewegung am Boden (ADS-B), 3. Angabe des Flughafens (AeroDataBox), 4. Runway-Zeit mit geplanter Rollzeit. boE/biE = geschätzt.
 // Geplante Rollzeit, unplausible Werte durch einen üblichen ersetzt
 const taxi = (t, max, usual) => (t > 0 && t <= max * MIN ? t : usual * MIN);
-export function present(f) {
+export function present(f0, now = Date.now()) {
+  const f = noSignal({ ...f0 });
+  // Erst wenn die Prognose vorbei ist, gilt sie als geschätzte Ankunft
+  if (f.nosig && !f.on && !f.aon && f.eon && f.eon - f.off > 20 * MIN && f.eon < now) { f.on = f.eon; f.ein = f.eta; }
   const off = f.off ?? f.aoff ?? null, on = f.on ?? f.aon ?? null;
   const bo = f.out ?? f.about ?? f.eout ?? (off && f.soff && !(f.assumed && !f.aoff) ? off - taxi(f.soff - f.std, 25, 10) : null), bi = f.in ?? f.abin ?? f.ein ?? (on && f.son && f.sta ? on + taxi(f.sta - f.son, 15, 6) : null);
   return { ...f, off, on, bo, bi, boE: !!bo && !f.out, biE: !!bi && !f.in };

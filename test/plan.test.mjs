@@ -194,7 +194,7 @@ test('AeroDataBox: nur Chair und Enter Air STR-PRN', () => {
   const p = present(zrh[0]); assert.deepEqual([(p.bo - p.std) / M, p.boE, p.from.code, p.to.code], [20, true, 'ZRH', 'PMI']);
   const str = parseBoard({ arrivals: [leg('E4 2620', 'ENT', 'PRN', null, T), leg('E4 9999', 'ENT', 'PRN', null, T, { reg: 'SP-ESA' }), leg('E4 55', 'ENT', 'HRG', null, T)], departures: [leg('E4 2621', 'ENT', null, 'PRN', T + 3 * H, { reg: 'HB-JOP' })] }, 'STR');
   assert.deepEqual(str.map(f => f.iata), ['E42621', 'E42620']); assert.deepEqual(parseBoard({}, 'BSL'), []);
-  const m = globalThis.mergeRoster(str.map(present), [{ no: 'E42620', from: 'PRN', to: 'STR', std: T, sta: T + 2 * H, reg: 'HB-JOP' }]); assert.equal(m.filter(f => f.mine).length, 1); assert.equal(m.length, 2);
+  const m = globalThis.mergeRoster(str.map(f => present(f)), [{ no: 'E42620', from: 'PRN', to: 'STR', std: T, sta: T + 2 * H, reg: 'HB-JOP' }]); assert.equal(m.filter(f => f.mine).length, 1); assert.equal(m.length, 2);
   assert.equal(mergeAdb({ reg: 'HB-JOK', off: 5 }, { reg: null, off: null, etd: 7 }).reg, 'HB-JOK');
 });
 test('AeroDataBox: Tagesgrenze und Monatsverbrauch', () => {
@@ -232,5 +232,10 @@ test('Echte FlightAware-Fälle: keine Landung zur Startzeit, plausible Rollzeite
   // CS445 aus Hurghada: Startzeit nur angenommen, also kein «pünktlich»
   p = g({ scheduled_out: 1798452900, scheduled_off: 1798453500, scheduled_on: 1798469400, scheduled_in: 1798470000, actual_off: 1798453500, actual_on: 1798471467 });
   assert.equal(p.bo, null); assert.equal(Math.round((p.bi - p.sta) / M), 34);
+});
+test('Landung ohne Empfang gilt erst nach der Prognose, auch bei alten Einträgen', () => {
+  const old = { id: 'x', std: T, sta: T + 2 * H, soff: T + 10 * M, son: T + 110 * M, out: T, off: T + 10 * M, on: T + 10 * M, eon: T + 110 * M, eta: T + 2 * H };
+  let p = present(old, T + H); assert.equal(p.on, null); assert(!p.bi);
+  p = present(old, T + 3 * H); assert.equal(p.on, T + 110 * M); assert.equal(p.bi, T + 2 * H); assert(p.biE);
 });
 test('Enter Air: Strecke stimmt auch bei falschem Standort', () => { const m = fromMove({ reg: 'HB-JOP', cs: 'ENT2620', t: T, off: null, on: T + H, from: 'STR', to: 'STR' }); assert.deepEqual([m.from.code, m.to.code], ['PRN', 'STR']); });

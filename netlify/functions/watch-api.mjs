@@ -40,7 +40,7 @@ export default async req => {
   if (hasPlan()) {
     const open = !quiet && duty.flights.some(f => Math.abs(now - f.std) < 12 * H), p = (await loadPlan(now, moves, bout, { background: true, open })).flights;
     const rest = applyMoves(p, moves, bout);
-    flights = [...Object.values(p).map(present), ...rest.map(fromMove)];
+    flights = [...Object.values(p).map(f => present(f)), ...rest.map(fromMove)];
   } else flights = moves.map(fromMove);
   return reply(summary({ flights, roster: duty.flights, live: state.last, now, owner: role === 'owner', name: (process.env.ROSTER_NAME || '').trim().slice(0, 20) }));
 };
