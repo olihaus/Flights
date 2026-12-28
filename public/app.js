@@ -146,22 +146,29 @@ function tick() {
 }
 
 /* ---------- Tafel, Flotte, Statistik ---------- */
-let lastRows = '', showDone = false;
+let lastRows = '', past = false;
 const shortDay = t => new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', weekday: 'short', day: 'numeric', month: 'numeric' }).format(t);
-function rowHtml(f, s) {
+function rowHtml(f, s, hist) {
   const dep = f.bo ?? (f.noplan ? f.off : f.etd), arr = f.bi ?? (f.noplan ? f.on : f.eta);
   // Gross die Planzeit, darunter die effektive oder erwartete Zeit, falls sie abweicht
   const tm = (p, e, act, mark, late) => `<span class="t">${fmt(p) || '–'}${e && (mark || Math.abs(e - p) >= MIN) ? `<small class="${late > 15 ? 'a' : act ? 'g' : 'c'}">${mark || ''}${fmt(e)}</small>` : ''}</span>`;
-  return `<div class="row ${f.mine ? 'mine ' : ''}${s.k}">${tm(f.noplan ? null : f.std, dep, f.bo || f.off, f.bo ? (f.boE ? '≈' : '') : f.noplan && f.off ? '↗' : '', s.dDep)}<span class="city">${esc(f.from ? city(f.from) : 'Unbekannt')} <i>nach</i> <strong>${esc(f.to ? city(f.to) : 'unbekannt')}</strong><small><b>${esc(f.iata || f.icao)}</b>${f.reg ? ' · ' + esc(f.reg) : ''}${f.mine ? ` · <span class="duty">${esc(words().flight)}</span>` : ''}</small></span>${tm(f.sta, arr, f.bi || f.on, f.bi ? (f.biE ? '≈' : '') : f.noplan && f.on ? '↘' : '', s.dArr)}<span class="st ${s.c}">${s.t}${s.s ? `<small>${s.s}</small>` : ''}</span>${s.p != null ? `<i class="bar" style="width:${Math.min(100, Math.max(2, s.p * 100)).toFixed(1)}%"></i>` : ''}</div>`;
+  // Im Tagesverlauf zusätzlich die Blockzeit; am Telefon steht dort auch der Zustand
+  const blk = hist ? `<small class="blk">${f.bo && f.bi > f.bo ? `Block ${f.boE || f.biE ? '≈' : ''}${dur((f.bi - f.bo) / MIN)}` : s.k === 'x' ? '' : 'Blockzeit unbekannt'}<span class="ph ${s.c}">${s.t}${s.s ? ' ' + s.s : ''}</span></small>` : '';
+  return `<div class="row ${hist ? 'hist ' : ''}${f.mine ? 'mine ' : ''}${s.k}">${tm(f.noplan ? null : f.std, dep, f.bo || f.off, f.bo ? (f.boE ? '≈' : '') : f.noplan && f.off ? '↗' : '', s.dDep)}<span class="city">${esc(f.from ? city(f.from) : 'Unbekannt')} <i>nach</i> <strong>${esc(f.to ? city(f.to) : 'unbekannt')}</strong><small><b>${esc(f.iata || f.icao)}</b>${f.reg ? ' · ' + esc(f.reg) : ''}${f.mine ? ` · <span class="duty">${esc(words().flight)}</span>` : ''}</small>${blk}</span>${tm(f.sta, arr, f.bi || f.on, f.bi ? (f.biE ? '≈' : '') : f.noplan && f.on ? '↘' : '', s.dArr)}<span class="st ${s.c}">${s.t}${s.s ? `<small>${s.s}</small>` : ''}</span>${s.p != null ? `<i class="bar" style="width:${Math.min(100, Math.max(2, s.p * 100)).toFixed(1)}%"></i>` : ''}</div>`;
 }
 function drawBoard() {
   const n = Date.now(), today = day(n), all = plan?.flights || [];
-  const list = all.filter(f => day(f.std) === today || ((f.off || f.noplan) && !f.on && !f.lost && n - f.std < 9 * H) || (f.std > n && (onlyOn() || f.std < n + 5 * H))).sort((a, b) => a.std - b.std);
+  const list = all.filter(f => day(f.std) === today || day(f.bi ?? f.on ?? 0) === today || ((f.off || f.noplan) && !f.on && !f.lost && n - f.std < 9 * H) || (f.std > n && (onlyOn() || f.std < n + 5 * H))).sort((a, b) => a.std - b.std);
   const air = [], next = [], done = []; let html = '';
   for (const f of list) { const s = state(f), old = n > (f.sta ?? f.std) + 4 * H; (s.k === 'air' || s.k === 'taxi' ? air : s.k === 'done' || (s.k === 'x' && f.std < n - H) || (s.k === 'plan' && old) ? done : next).push([f, s]); }
-  const rows = l => l.map(x => rowHtml(...x)).join(''), head = (t, c) => `<h2 class="grp">${t}<span>${c}</span></h2>`;
+  const rows = l => l.map(x => rowHtml(x[0], x[1], past)).join(''), head = (t, c) => `<h2 class="grp">${t}<span>${c}</span></h2>`;
   const cols = '<div class="cols" aria-hidden="true"><span>Ab</span><span></span><span>An</span><span></span></div>';
-  if (!list.length) html = onlyOn() ? '<div class="empty"><b>Keine Flüge im Dienstplan.</b><br>Angezeigt werden Flüge der nächsten 45 Tage.</div>'
+  $('#pastn').textContent = done.length || '';
+  if (past) {
+    const bl = done.filter(([f]) => f.bo && f.bi > f.bo), sum = bl.reduce((t, [f]) => t + f.bi - f.bo, 0) / MIN;
+    html = done.length ? cols + (bl.length ? `<p class="sum">Block total ${bl.some(([f]) => f.boE || f.biE) ? '≈' : ''}${dur(sum)}${bl.length < done.length ? ` (${bl.length} von ${done.length} Flügen)` : ''}</p>` : '') + rows(done.reverse())
+      : `<div class="empty">${plan ? 'Heute ist noch kein Flug abgeschlossen.' : 'Flugplan wird geladen.'}</div>`;
+  } else if (!list.length) html = onlyOn() ? '<div class="empty"><b>Keine Flüge im Dienstplan.</b><br>Angezeigt werden Flüge der nächsten 45 Tage.</div>'
     : plan && !plan.configured ? '<div class="empty"><b>Noch keine Flüge erkannt.</b><br>Flüge erscheinen hier, sobald ein Chair-Flugzeug startet.</div>'
     : `<div class="empty">${plan && !plan.error && !planErr ? 'Heute sind keine Flüge gemeldet.' : plan || planErr ? 'Der Flugplan ist gerade nicht erreichbar.' : 'Flugplan wird geladen.'}</div>`;
   else {
@@ -171,9 +178,9 @@ function drawBoard() {
       const days = new Map(); for (const x of next) { const k = day(x[0].std); days.has(k) || days.set(k, []); days.get(k).push(x); }
       for (const [k, l] of days) html += head(k === today ? 'Als Nächstes' : new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', weekday: 'long', day: 'numeric', month: 'long' }).format(l[0][0].std), l.length) + rows(l);
     }
-    if (done.length) { const open = showDone || (!air.length && !next.length); html += `<button class="grp" id="toggle" aria-expanded="${open}">Abgeschlossen<span>${done.length}</span><em>${open ? 'Ausblenden' : 'Anzeigen'}</em></button>` + (open ? rows(done.reverse()) : ''); }
+    if (!air.length && !next.length) html = '<div class="empty">Heute sind keine weiteren Flüge gemeldet.</div>';
   }
-  if (plan && !plan.configured && !onlyOn()) html += '<div class="empty">Planzeiten aller Flüge folgen, sobald ein Flugplan-Key eingetragen ist.</div>';
+  if (!past && plan && !plan.configured && !onlyOn()) html += '<div class="empty">Planzeiten aller Flüge folgen, sobald ein Flugplan-Key eingetragen ist.</div>';
   if (html !== lastRows) $('#rows').innerHTML = lastRows = html;
   const nx = all.concat(plan ? [] : roster.map(q => ({ mine: true, std: q.std, iata: q.no, to: { code: q.to } }))).find(f => f.mine && !f.cancelled && !f.on && !f.off && !f.bo && f.std > n - H);
   $('#next').hidden = !nx || onlyOn();
@@ -295,7 +302,7 @@ $('#watchoff').onclick = () => pairWatch('DELETE', '');
 $('#watchid').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#watchok').click(); } };
 $('#tz').onchange = () => { utc = $('#tz').checked; mem.set('utc', utc ? '1' : '0'); clock(); drawAll(); };
 $('#fit').onclick = () => setFollow(true);
-$('#rows').onclick = e => { if (e.target.closest('#toggle')) { showDone = $('#toggle').getAttribute('aria-expanded') !== 'true'; drawBoard(); } };
+$('#view').onclick = e => { const b = e.target.closest('button'); if (!b) return; past = b.dataset.v === 'past'; document.querySelectorAll('#view button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawBoard(); $('#rows').scrollTop = 0; };
 const go = t => { document.body.dataset.tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.go === t ? 'page' : 'false')); map.invalidateSize({ pan: false }); fit(); tick(); };
 document.querySelectorAll('nav button').forEach(b => { b.onclick = () => { go(b.dataset.go); scrollTo(0, 0); }; });
 $('#full').onclick = () => { const d = document, e = d.documentElement; d.fullscreenElement || d.webkitFullscreenElement ? (d.exitFullscreen || d.webkitExitFullscreen).call(d) : (e.requestFullscreen || e.webkitRequestFullscreen)?.call(e); };
