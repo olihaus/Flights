@@ -210,7 +210,7 @@ test('Enter-Air-Nummern über FlightAware', () => {
   const now = Date.parse('2026-07-10T05:00:00Z'), st = { at: { scheduled: now, full: now, enroute: now, arrivals: now } };
   assert.deepEqual(decide(st, now, 4.5).calls, ['ENT2620', 'ENT2621']);
   const f = (id, reg, a, b, x) => ({ fa_flight_id: id, ident: 'ENT2620', registration: reg, origin: { code_iata: a }, destination: { code_iata: b }, scheduled_out: z(now + 8 * H), scheduled_in: z(now + 10 * H), ...x });
-  merge(st, 'ENT2620', [f('1', 'HB-JOP', 'PRN', 'STR'), f('2', 'SP-ESA', 'PRN', 'STR'), f('3', null, 'WAW', 'STR')], now); st.at.ENT2621 = now;
+  merge(st, 'ENT2620', [f('1', 'HB-JOP', 'PRN', 'STR'), f('2', 'SP-ESA', 'PRN', 'STR'), f('3', null, 'WAW', 'STR')], now); assert.equal(st.diag.ENT2620.length, 3); st.at.ENT2621 = now;
   assert.deepEqual(Object.values(st.flights).map(q => q.iata), ['E42620']); assert(!decide(st, now + H, 4.5).calls.some(c => c.startsWith('ENT')));
   assert(decide(st, now + 11 * H, 4.5).calls.includes('ENT2620'));
   const rest = applyMoves(st.flights, [{ reg: 'HB-JOP', cs: 'ENT2620', t: now + 8.3 * H, off: null, on: now + 9.8 * H, from: 'PRN', to: 'STR' }]); assert.equal(rest.length, 0);
@@ -220,3 +220,17 @@ test('Verschlüsselte Callsigns wie CSW6KP werden über Registration und Strecke
   const now = Date.parse('2026-12-28T05:01:00Z'), fl = { x: slim({ fa_flight_id: 'x', ident: 'CSW600', ident_icao: 'CSW600', registration: 'HB-JOO', origin: { code_iata: 'ZRH' }, destination: { code_iata: 'PRN' }, scheduled_out: z(now - 16 * M), scheduled_off: z(now - 6 * M) }) };
   assert.equal(applyMoves(fl, [{ reg: 'HB-JOO', cs: 'CSW6KP', t: now + 5 * M, off: now, on: null, from: 'ZRH', to: 'PRN' }]).length, 0); assert.equal(fl.x.aoff, now);
 });
+
+test('Echte FlightAware-Fälle: keine Landung zur Startzeit, plausible Rollzeiten', () => {
+  const g = o => present(slim({ ident: 'CSW602', origin: { code_iata: 'ZRH' }, destination: { code_iata: 'PRN' }, ...Object.fromEntries(Object.entries(o).map(([k, v]) => [k, z(v * 1000)])) }));
+  // CS602 ohne Empfang in Pristina: Landung = Startzeit
+  let p = g({ scheduled_out: 1798389600, scheduled_off: 1798390200, scheduled_on: 1798395720, scheduled_in: 1798396800, actual_out: 1798390080, actual_off: 1798390720, actual_on: 1798390720, estimated_on: 1798396758, estimated_in: 1798397358 });
+  assert.equal(Math.round((p.bi - p.sta) / M), 9); assert(p.biE); assert(p.on > p.off + H);
+  // CS630: geplante Rollzeit 48 min ist unplausibel
+  p = g({ scheduled_out: 1798388400, scheduled_off: 1798389000, scheduled_on: 1798392720, scheduled_in: 1798395600, actual_out: 1798390680, actual_off: 1798391640, actual_on: 1798397705 });
+  assert.equal((p.bi - p.on) / M, 6);
+  // CS445 aus Hurghada: Startzeit nur angenommen, also kein «pünktlich»
+  p = g({ scheduled_out: 1798452900, scheduled_off: 1798453500, scheduled_on: 1798469400, scheduled_in: 1798470000, actual_off: 1798453500, actual_on: 1798471467 });
+  assert.equal(p.bo, null); assert.equal(Math.round((p.bi - p.sta) / M), 34);
+});
+test('Enter Air: Strecke stimmt auch bei falschem Standort', () => { const m = fromMove({ reg: 'HB-JOP', cs: 'ENT2620', t: T, off: null, on: T + H, from: 'STR', to: 'STR' }); assert.deepEqual([m.from.code, m.to.code], ['PRN', 'STR']); });

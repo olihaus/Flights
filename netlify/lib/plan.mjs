@@ -12,7 +12,7 @@ export const msIntoDay = t => { const p = zparts(t); return (+p.hour * 60 + +p.m
 
 export function slim(f) {
   const ap = a => (a ? { code: a.code_iata || a.code_icao || a.code || null, city: a.city || a.name || null } : null);
-  return {
+  const s = {
     id: f.fa_flight_id || `${f.ident}-${f.scheduled_out || f.scheduled_off}`,
     icao: f.ident_icao || f.ident, iata: f.ident_iata || null, atc: f.atc_ident || null, reg: f.registration || null,
     from: ap(f.origin), to: ap(f.destination),
@@ -23,14 +23,23 @@ export function slim(f) {
     on: ms(f.actual_on), in: ms(f.actual_in),
     cancelled: !!f.cancelled, diverted: !!f.diverted,
   };
+  // Ohne Empfang am Ziel (Pristina, Hurghada) meldet FlightAware die Landung zur Startzeit.
+  // Dann gilt die letzte Prognose als geschätzte Ankunft.
+  if (s.on && s.off && s.on - s.off < 0.4 * Math.max(20 * MIN, (s.son ?? s.sta ?? s.off) - (s.soff ?? s.std))) {
+    s.on = s.eon && s.eon - s.off > 20 * MIN ? s.eon : null; s.in = null; s.ein = s.on ? s.eta : null;
+  }
+  // Startzeit genau gleich Planzeit und kein Off-Block: nur angenommen, keine Messung
+  s.assumed = !!s.off && !s.out && s.off === s.soff;
+  return s;
 }
 
 export function merge(state, kind, list, now, full = true) {
   state.flights ||= {};
   const extra = EXTRA.find(x => x.icao === kind);
+  if (extra) (state.diag ||= {})[kind] = list.slice(0, 4).map(f => [f.origin?.code_iata || f.origin?.code || null, f.destination?.code_iata || f.destination?.code || null, f.registration || null, f.scheduled_out || f.scheduled_off || null, f.status || null].join('|'));
   for (const raw of list) { const f = slim(raw);
     // Bei fremden Nummern nur unsere Strecke und keine fremden Flugzeuge
-    if (extra) { if (f.from?.code !== extra.from || f.to?.code !== extra.to || (f.reg && !FLEET.some(x => x.reg === f.reg))) continue; f.iata = extra.iata; f.icao = extra.icao; }
+    if (extra) { if ((f.from?.code && f.from.code !== extra.from) || (f.to?.code && f.to.code !== extra.to) || (f.reg && !FLEET.some(x => x.reg === f.reg))) continue; f.iata = extra.iata; f.icao = extra.icao; f.from = { code: extra.from }; f.to = { code: extra.to }; }
     if (f.std) state.flights[f.id] = { ...f, upd: now }; }
   for (const [k, f] of Object.entries(state.flights)) if (now - f.std > 40 * H) delete state.flights[k];
   (state.at ||= {})[kind] = now;
@@ -82,13 +91,14 @@ export function decide(state, now, cap) {
 export function applyMoves(flights, moves, bout = {}) {
   const list = Object.values(flights || {}).filter(f => !f.cancelled), used = new Set(), rest = [];
   for (const f of list) { f.aoff = f.aon = f.about = f.abin = null; }
-  for (const m of moves) {
+  for (const mv of moves) {
+    const m = swap(mv);
     const ref = m.off ?? m.t, time = f => Math.abs(ref - (f.off ?? f.eoff ?? f.std));
     const free = list.filter(f => !used.has(f.id));
     const pick = (test, max) => free.filter(f => test(f) && time(f) < max).sort((a, b) => time(a) - time(b))[0];
     const f = pick(x => m.cs && (x.icao === m.cs || x.atc === m.cs), 8 * H)
       || pick(x => x.reg === m.reg && (!m.from || m.from === x.from?.code) && (!m.to || m.to === x.to?.code), 3 * H);
-    if (!f) { rest.push(m); continue; }
+    if (!f) { rest.push(mv); continue; }
     used.add(f.id); f.aoff = m.off ?? null; f.aon = m.on ?? null; f.about = m.bout ?? null; f.abin = m.bin ?? null; f.reg ||= m.reg;
   }
   // Pushback erkannt, aber noch nicht gestartet
@@ -101,13 +111,16 @@ export function applyMoves(flights, moves, bout = {}) {
 
 // Antwort für die Anzeige: FlightAware-Zeiten gehen vor, ADS-B füllt die Lücken.
 // Blockzeiten bo/bi: 1. FlightAware, 2. Bewegung am Boden (ADS-B), 3. Angabe des Flughafens (AeroDataBox), 4. Runway-Zeit mit geplanter Rollzeit. boE/biE = geschätzt.
+// Geplante Rollzeit, unplausible Werte durch einen üblichen ersetzt
+const taxi = (t, max, usual) => (t > 0 && t <= max * MIN ? t : usual * MIN);
 export function present(f) {
   const off = f.off ?? f.aoff ?? null, on = f.on ?? f.aon ?? null;
-  const bo = f.out ?? f.about ?? f.eout ?? (off && f.soff ? off - (f.soff - f.std) : null), bi = f.in ?? f.abin ?? f.ein ?? (on && f.son && f.sta ? on + (f.sta - f.son) : null);
+  const bo = f.out ?? f.about ?? f.eout ?? (off && f.soff && !(f.assumed && !f.aoff) ? off - taxi(f.soff - f.std, 25, 10) : null), bi = f.in ?? f.abin ?? f.ein ?? (on && f.son && f.sta ? on + taxi(f.sta - f.son, 15, 6) : null);
   return { ...f, off, on, bo, bi, boE: !!bo && !f.out, biE: !!bi && !f.in };
 }
-export const fromMove = m => ({
+const swap = m => { const x = EXTRA.find(e => e.icao === m.cs); return x ? { ...m, from: x.from, to: x.to } : m.from && m.from === m.to ? { ...m, from: null } : m; };
+export const fromMove = mv => ((m => ({
   id: `adsb-${m.reg}-${m.t}`, noplan: true, icao: m.cs || m.reg, iata: EXTRA.find(x => x.icao === m.cs)?.iata || m.cs?.replace(/^CSW(?=\d+$)/, 'CS') || m.reg, reg: m.reg,
   from: m.from ? { code: m.from } : null, to: m.to ? { code: m.to } : null, std: m.off ?? m.t, sta: null,
   off: m.off ?? null, on: m.on, bo: m.bout ?? null, bi: m.bin ?? null, boE: true, biE: true, lost: m.closed && !m.on, cancelled: false, diverted: false,
-});
+}))(swap(mv)));
