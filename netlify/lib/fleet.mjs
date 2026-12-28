@@ -7,3 +7,8 @@ export const FLEET = [
   { reg: 'HB-JOS', hex: '4b1942', type: 'A320' },
 ];
 export const OPERATOR = 'CSW';
+// Flüge, die Chair unter fremder Nummer fliegt (Callsign, Nummer, Strecke)
+export const EXTRA = [
+  { icao: 'ENT2620', iata: 'E42620', from: 'PRN', to: 'STR' },
+  { icao: 'ENT2621', iata: 'E42621', from: 'STR', to: 'PRN' },
+];

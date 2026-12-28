@@ -1,4 +1,5 @@
 // Entscheidet, wann eine kostenpflichtige FlightAware-Abfrage nötig ist, und führt den Tagesstand.
+import { EXTRA, FLEET } from './fleet.mjs';
 const MIN = 60e3, H = 3600e3;
 export const PRICE = 0.005; // USD pro Seite (15 Flüge) bei /operators/{id}/flights/{scheduled|enroute|arrivals}
 const ms = s => (s ? Date.parse(s) : null);
@@ -26,7 +27,11 @@ export function slim(f) {
 
 export function merge(state, kind, list, now, full = true) {
   state.flights ||= {};
-  for (const raw of list) { const f = slim(raw); if (f.std) state.flights[f.id] = { ...f, upd: now }; }
+  const extra = EXTRA.find(x => x.icao === kind);
+  for (const raw of list) { const f = slim(raw);
+    // Bei fremden Nummern nur unsere Strecke und keine fremden Flugzeuge
+    if (extra) { if (f.from?.code !== extra.from || f.to?.code !== extra.to || (f.reg && !FLEET.some(x => x.reg === f.reg))) continue; f.iata = extra.iata; f.icao = extra.icao; }
+    if (f.std) state.flights[f.id] = { ...f, upd: now }; }
   for (const [k, f] of Object.entries(state.flights)) if (now - f.std > 40 * H) delete state.flights[k];
   (state.at ||= {})[kind] = now;
   if (kind === 'scheduled' && full) state.at.full = now;
@@ -64,6 +69,12 @@ export function decide(state, now, cap) {
   else if (since('arrivals') > Math.max(gap, 1.5 * H) && fl.some(f => f.aon && now - f.aon > 30 * MIN)) calls.push('arrivals');
   // Neue Abflugprognosen für die nächsten Flüge
   if (!full && since('scheduled') > Math.max(1.5 * gap, H) && fl.some(f => !off(f) && !f.aon && f.std - now < 3 * H && now - f.std < 3 * H)) calls.push('scheduled');
+  // Fremde Nummern (Enter Air): einmal täglich, danach nur wenn eine Landung noch fehlt
+  if (left1 >= 2 * EXTRA.length) for (const x of EXTRA) {
+    const f = Object.values(state.flights || {}).filter(q => q.icao === x.icao && !q.cancelled && !q.in);
+    const last = at[x.icao] || 0;
+    if (dayKey(last) !== day || (now - last > 3 * H && f.some(q => (q.eon ?? q.sta) + 30 * MIN < now && now - q.std < 12 * H))) calls.push(x.icao);
+  }
   return { calls, full, reason: calls.length ? null : (left1 < 1 ? 'tagesbudget' : null) };
 }
 
@@ -96,7 +107,7 @@ export function present(f) {
   return { ...f, off, on, bo, bi, boE: !!bo && !f.out, biE: !!bi && !f.in };
 }
 export const fromMove = m => ({
-  id: `adsb-${m.reg}-${m.t}`, noplan: true, icao: m.cs || m.reg, iata: m.cs?.replace(/^CSW(?=\d+$)/, 'CS') || m.reg, reg: m.reg,
+  id: `adsb-${m.reg}-${m.t}`, noplan: true, icao: m.cs || m.reg, iata: EXTRA.find(x => x.icao === m.cs)?.iata || m.cs?.replace(/^CSW(?=\d+$)/, 'CS') || m.reg, reg: m.reg,
   from: m.from ? { code: m.from } : null, to: m.to ? { code: m.to } : null, std: m.off ?? m.t, sta: null,
   off: m.off ?? null, on: m.on, bo: m.bout ?? null, bi: m.bin ?? null, boE: true, biE: true, lost: m.closed && !m.on, cancelled: false, diverted: false,
 });

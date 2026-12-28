@@ -1,6 +1,6 @@
 // Positionen holen und daraus Start- und Landezeiten ableiten (gratis, ohne FlightAware).
 import { getStore } from '@netlify/blobs';
-import { FLEET } from './fleet.mjs';
+import { EXTRA, FLEET } from './fleet.mjs';
 import AIRPORTS from './airports.mjs';
 
 const MIN = 60e3, HEX = FLEET.map(f => f.hex).join(',');
@@ -101,7 +101,7 @@ export function detect(state, live, now) {
       if (!m.from && a.from) { m.from = a.from; dirty = true; }
       if (!m.to && a.to) { m.to = a.to; dirty = true; }
     } else if (ph === 'G' && m) {
-      const ap = nearest(a, 4); m.to = ap || m.to; m.closed = true; dirty = true;
+      const ap = nearest(a, 4); m.to = ap || m.to; if (m.from === m.to) m.from = null; m.closed = true; dirty = true;
       const gap = prev && !prev.ground ? a.t - prev.t : Infinity;
       if (gap < 15 * MIN) { m.on = Math.round(Math.min(a.t, prev.t + agl(prev, ap) / 900 * MIN)); m.onEst = gap > 3 * MIN; }
     }
@@ -119,6 +119,7 @@ async function addRoutes(state, live, now) {
   let changed = false;
   for (const a of Object.values(live)) {
     if (a.ground || !a.cs) continue;
+    const x = EXTRA.find(e => e.icao === a.cs); if (x) { a.from = x.from; a.to = x.to; continue; }
     let r = state.routes[a.cs];
     if (!r || now - r.t > 864e5) {
       r = { t: now, from: null, to: null };
@@ -128,7 +129,7 @@ async function addRoutes(state, live, now) {
       } catch { /* unbekannt: morgen wieder versuchen */ }
       state.routes[a.cs] = r; changed = true;
     }
-    a.from = r.from; a.to = r.to;
+    a.from = r.from; a.to = r.to === r.from ? null : r.to;
   }
   for (const [k, r] of Object.entries(state.routes)) if (now - r.t > 1728e5) delete state.routes[k];
   return changed;

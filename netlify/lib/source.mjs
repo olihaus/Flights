@@ -1,5 +1,5 @@
 // Führt die Flugplanquellen zusammen: FlightAware (falls der Key funktioniert), sonst AeroDataBox.
-// Stuttgart kommt immer von AeroDataBox, weil Enter-Air-Nummern bei FlightAware nicht unter Chair laufen.
+// Enter-Air-Nummern (Stuttgart–Pristina) fragt FlightAware einzeln ab, siehe EXTRA in fleet.mjs.
 import { refresh } from './refresh.mjs';
 import { refreshAdb } from './adb.mjs';
 import { dayKey } from './plan.mjs';
@@ -9,7 +9,7 @@ export async function loadPlan(now, moves, bout, { background = false, open = !b
   let fa = null, adb = null, error = null;
   if (process.env.AEROAPI_KEY) try { fa = await refresh(now, moves, bout, background); } catch (e) { error = 'Speicher nicht erreichbar'; console.error(e); }
   const faOk = !!fa?.state.at?.full && now - fa.state.at.full < 40 * 36e5;
-  if (process.env.AERODATABOX_KEY) try { adb = await refreshAdb(now, { airports: faOk ? ['STR'] : ['ZRH', 'STR', 'BSL'], open }); } catch (e) { error = 'Speicher nicht erreichbar'; console.error(e); }
+  if (process.env.AERODATABOX_KEY && !faOk) try { adb = await refreshAdb(now, { airports: ['ZRH', 'STR', 'BSL'], open }); } catch (e) { error = 'Speicher nicht erreichbar'; console.error(e); }
   const flights = {}, key = f => `${f.iata}|${f.from?.code}|${dayKey(f.std)}`, known = new Set();
   if (faOk) for (const [k, f] of Object.entries(fa.state.flights || {})) { flights[k] = f; known.add(key(f)); }
   for (const [k, f] of Object.entries(adb?.flights || {})) if (!known.has(key(f))) flights[k] = f;

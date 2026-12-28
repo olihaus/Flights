@@ -205,3 +205,18 @@ test('AeroDataBox: Tagesgrenze und Monatsverbrauch', () => {
         st.flights = { a: { std: now, sta: now + 2 * H, from: { code: 'ZRH' }, to: { code: 'PRN' } } }; } } maxDay = Math.max(maxDay, st.today); }
   console.log('AeroDataBox Einheiten', { month, maxDay, zrhProTag: zrh / 31, auffrischungenProTag: +(fresh / 31).toFixed(1) }); assert(month <= 372); assert(maxDay <= 12); assert(zrh >= 61);
 });
+
+test('Enter-Air-Nummern über FlightAware', () => {
+  const now = Date.parse('2026-07-10T05:00:00Z'), st = { at: { scheduled: now, full: now, enroute: now, arrivals: now } };
+  assert.deepEqual(decide(st, now, 4.5).calls, ['ENT2620', 'ENT2621']);
+  const f = (id, reg, a, b, x) => ({ fa_flight_id: id, ident: 'ENT2620', registration: reg, origin: { code_iata: a }, destination: { code_iata: b }, scheduled_out: z(now + 8 * H), scheduled_in: z(now + 10 * H), ...x });
+  merge(st, 'ENT2620', [f('1', 'HB-JOP', 'PRN', 'STR'), f('2', 'SP-ESA', 'PRN', 'STR'), f('3', null, 'WAW', 'STR')], now); st.at.ENT2621 = now;
+  assert.deepEqual(Object.values(st.flights).map(q => q.iata), ['E42620']); assert(!decide(st, now + H, 4.5).calls.some(c => c.startsWith('ENT')));
+  assert(decide(st, now + 11 * H, 4.5).calls.includes('ENT2620'));
+  const rest = applyMoves(st.flights, [{ reg: 'HB-JOP', cs: 'ENT2620', t: now + 8.3 * H, off: null, on: now + 9.8 * H, from: 'PRN', to: 'STR' }]); assert.equal(rest.length, 0);
+  const live = { a: { reg: 'HB-JOP', cs: 'ENT2620' } }; assert.equal(fromMove({ reg: 'HB-JOP', cs: 'ENT2621', t: now }).iata, 'E42621');
+});
+test('Verschlüsselte Callsigns wie CSW6KP werden über Registration und Strecke zugeordnet', () => {
+  const now = Date.parse('2026-12-28T05:01:00Z'), fl = { x: slim({ fa_flight_id: 'x', ident: 'CSW600', ident_icao: 'CSW600', registration: 'HB-JOO', origin: { code_iata: 'ZRH' }, destination: { code_iata: 'PRN' }, scheduled_out: z(now - 16 * M), scheduled_off: z(now - 6 * M) }) };
+  assert.equal(applyMoves(fl, [{ reg: 'HB-JOO', cs: 'CSW6KP', t: now + 5 * M, off: now, on: null, from: 'ZRH', to: 'PRN' }]).length, 0); assert.equal(fl.x.aoff, now);
+});

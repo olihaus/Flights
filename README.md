@@ -29,7 +29,7 @@ Der Kalenderlink ist ohne Passwort lesbar: nur in Netlify eintragen, nie ins Rep
 ## Planzeiten über AeroDataBox (gratis)
 `AERODATABOX_KEY` = Key von RapidAPI (Plan Basic). Abgefragt werden Zürich täglich, Stuttgart (Enter Air Stuttgart–Pristina) und Basel nur in Tageshälften mit Chair-Flügen, sonst alle 4 Tage.
 Feste Grenze: 12 Einheiten pro Tag, das sind höchstens 372 im Monat. Mit `AERODATABOX_UNITS` (Einheiten pro Monat, Standard 380) änderbar.
-Funktioniert `AEROAPI_KEY`, gilt FlightAware, AeroDataBox liefert dann nur noch Stuttgart. Der Gratisplan verlangt die Quellenangabe in der App.
+Funktioniert `AEROAPI_KEY`, gilt nur FlightAware. Der AeroDataBox-Key ist dann überflüssig und dient höchstens als Reserve. Der Gratisplan verlangt die Quellenangabe in der App.
 
 ## Garmin-Uhr (D2 Mach 1)
 Quellcode in `garmin/`. GitHub baut die App selbst (Actions, «Garmin-App bauen»), Ergebnis ist `ChairFluege.prg` unter «Artifacts».
