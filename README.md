@@ -26,11 +26,18 @@ Quelle ist der iPhone-Kalender, in den die AIMS-eCrew-App den Dienstplan schreib
 Der Kalenderlink ist ohne Passwort lesbar: nur in Netlify eintragen, nie ins Repo. Zum Widerrufen «Öffentlicher Kalender» wieder ausschalten.
 Übernommen werden nur Flüge. Standby, SIM, Kurse und verfügbare Tage bleiben weg.
 
+## Planzeiten über AeroDataBox (gratis)
+`AERODATABOX_KEY` = Key von RapidAPI (Plan Basic). Abgefragt werden Zürich täglich, Stuttgart (Enter Air Stuttgart–Pristina) und Basel nur in Tageshälften mit Chair-Flügen, sonst alle 4 Tage.
+Feste Grenze: 12 Einheiten pro Tag, das sind höchstens 372 im Monat. Mit `AERODATABOX_UNITS` (Einheiten pro Monat, Standard 380) änderbar.
+Funktioniert `AEROAPI_KEY`, gilt FlightAware, AeroDataBox liefert dann nur noch Stuttgart. Der Gratisplan verlangt die Quellenangabe in der App.
+
 ## Garmin-Uhr (D2 Mach 1)
 Quellcode in `garmin/`. GitHub baut die App selbst (Actions, «Garmin-App bauen»), Ergebnis ist `ChairFluege.prg` unter «Artifacts».
 1. In `garmin/server.txt` steht die Adresse der Webapp.
 2. Uhr per USB an den Computer, `ChairFluege.prg` in den Ordner `GARMIN/Apps` kopieren, Uhr trennen.
 3. App auf der Uhr öffnen, angezeigten Code in der Webapp unter Einstellungen, Garmin-Uhr eingeben, auf der Uhr START drücken.
+
+START auf einer Flugseite öffnet das Menü: Off-Block jetzt, On-Block jetzt, Zeiten löschen, Aktualisieren. Das geht ohne Netz, die Zeiten bleiben auf der Uhr. Ohne Netz rechnet die Uhr Fortschritt und Restzeit nach Zeit weiter («ca.»).
 
 Abfrage: beim Öffnen, offen alle 5 Minuten, im Hintergrund alle 30 Minuten. Ein geänderter Code sperrt alle Uhren, die damit verbunden wurden.
 

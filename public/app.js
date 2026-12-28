@@ -173,7 +173,7 @@ function drawBoard() {
     }
     if (done.length) { const open = showDone || (!air.length && !next.length); html += `<button class="grp" id="toggle" aria-expanded="${open}">Abgeschlossen<span>${done.length}</span><em>${open ? 'Ausblenden' : 'Anzeigen'}</em></button>` + (open ? rows(done.reverse()) : ''); }
   }
-  if (plan && !plan.configured && !onlyOn()) html += '<div class="empty">Planzeiten aller Flüge folgen, sobald der FlightAware-Key eingetragen ist.</div>';
+  if (plan && !plan.configured && !onlyOn()) html += '<div class="empty">Planzeiten aller Flüge folgen, sobald ein Flugplan-Key eingetragen ist.</div>';
   if (html !== lastRows) $('#rows').innerHTML = lastRows = html;
   const nx = all.concat(plan ? [] : roster.map(q => ({ mine: true, std: q.std, iata: q.no, to: { code: q.to } }))).find(f => f.mine && !f.cancelled && !f.on && !f.off && !f.bo && f.std > n - H);
   $('#next').hidden = !nx || onlyOn();
@@ -205,11 +205,13 @@ function drawStats() {
 }
 function drawHealth() {
   const p = [], n = Date.now();
-  if (liveErr || (live && !live.ok)) p.push('<span class="a">Live-Positionen gerade nicht verfügbar</span>'); else if (live?.paused) p.push(esc('Live-Abfrage pausiert bis kurz vor ' + words().pause)); else if (live) p.push(`Stand ${fmt(live.now)}`);
-  if (planErr) p.push('<span class="a">Flugplan-Abruf fehlgeschlagen</span>');
+  const off = offline || (!navigator.onLine && !DEMO);
+  if (off) p.push(`<span class="a">Offline${live?.now ? ', Stand ' + (day(live.now) === day(n) ? '' : shortDay(live.now) + ' ') + fmt(live.now) : ''}</span>`);
+  else if (liveErr || (live && !live.ok)) p.push('<span class="a">Live-Positionen gerade nicht verfügbar</span>'); else if (live?.paused) p.push(esc('Live-Abfrage pausiert bis kurz vor ' + words().pause)); else if (live) p.push(`Stand ${fmt(live.now)}`);
+  if (off) ; else if (planErr) p.push('<span class="a">Flugplan-Abruf fehlgeschlagen</span>');
   else if (plan?.error) p.push(`<span class="a">${esc(plan.error)}</span>`);
-  $('#cost').textContent = plan?.cost ? `FlightAware diesen Monat: ${plan.cost.spent.toFixed(2)} von ${plan.cost.cap.toFixed(2)} USD${plan.limited ? ' (Limit aktiv)' : ''}.` : '';
-  if (dutyErr === 'code') p.push('<span class="a">Dienstplan-Code nicht mehr gültig</span>'); else if (dutyErr && dutyCode) p.push('<span class="a">Dienstplan nicht aktualisiert</span>');
+  $('#cost').textContent = plan?.cost ? `FlightAware diesen Monat: ${plan.cost.spent.toFixed(2)} von ${plan.cost.cap.toFixed(2)} USD${plan.limited ? ' (Limit aktiv)' : ''}.` : ''; if (plan?.units != null) $('#cost').textContent += ` AeroDataBox heute: ${plan.units} von 12 Einheiten.`;
+  if (dutyErr === 'code') p.push('<span class="a">Dienstplan-Code nicht mehr gültig</span>'); else if (dutyErr && dutyCode && !off) p.push('<span class="a">Dienstplan nicht aktualisiert</span>');
   $('#health').innerHTML = p.join(', '); document.body.classList.toggle('warn', p.some(x => x.includes('class="a"')));
   const none = live?.ok && !FLEET.some(f => airborne(f.reg)); $('#mapnote').hidden = !none; if (none) $('#mapnote').textContent = onlyOn() ? words().none : 'Gerade ist kein Chair-Flugzeug in der Luft.';
 }
@@ -218,6 +220,10 @@ const drawAll = () => { drawBoard(); drawFleet(); drawStats(); drawHealth(); };
 /* ---------- Daten ---------- */
 const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); };
 let airKey = null;
+// Letzter Stand bleibt auf dem Gerät, damit die App auch ohne Netz etwas zeigt
+let offline = false;
+const keep = (k, v) => { if (!DEMO) mem.set(k, JSON.stringify(v)); };
+const kept = k => { try { return DEMO ? null : JSON.parse(mem.get(k)); } catch { return null; } };
 function onLive() {
   for (const { reg } of FLEET) {
     const a = airborne(reg); if (!a) { delete trails[reg]; continue; }
@@ -233,7 +239,7 @@ const idle = () => Date.now() - touched > 15 * MIN;
 async function loadLive() {
   clearTimeout(tLive); if (document.hidden) return; atLive = Date.now();
   // Ohne eigenen Flug in der Nähe wird in der Voreinstellung nichts abgefragt
-  try { const j = DEMO ? window.makeDemo().live : onlyOn() && !soon(H, 4 * H) ? { now: Date.now(), ok: true, paused: true, live: {}, last: live?.last || {} } : await get('/api/live'); if (j.ok || !live) live = j; else { live.ok = false; } liveErr = false; } catch { liveErr = true; }
+  try { const j = DEMO ? window.makeDemo().live : onlyOn() && !soon(H, 4 * H) ? { now: Date.now(), ok: true, paused: true, live: {}, last: live?.last || {} } : await get('/api/live'); if (j.ok || !live) live = j; else { live.ok = false; } if (j.ok && !j.paused) keep('live', j); liveErr = false; offline = false; } catch { liveErr = true; offline = !navigator.onLine; live ||= kept('live'); }
   // Alte Positionen nicht endlos als «in der Luft» zeigen
   if (live) for (const r in live.live) if (Date.now() - live.live[r].t > 15 * MIN) { live.last[r] = live.live[r]; delete live.live[r]; }
   onLive();
@@ -252,7 +258,7 @@ async function loadDuty(save = null) {
 async function loadPlan() {
   clearTimeout(tPlan); if (document.hidden) return; atPlan = Date.now();
   if (Date.now() - atDuty > 30 * MIN) loadDuty();
-  try { if (!onlyOn() || DEMO || soon(12 * H, 6 * H)) rawPlan = DEMO ? window.makeDemo().flights : await get('/api/flights'); planErr = false; } catch { planErr = true; rawPlan ||= roster.length ? { configured: true, flights: [], updated: 0 } : null; }
+  try { if (!onlyOn() || DEMO || soon(12 * H, 6 * H)) rawPlan = DEMO ? window.makeDemo().flights : await get('/api/flights'); if (rawPlan) keep('plan', rawPlan); planErr = false; } catch { planErr = true; rawPlan ||= kept('plan') || (roster.length ? { configured: true, flights: [], updated: 0 } : null); }
   applyDuty();
   if (live) onLive(); else drawAll();
   clearTimeout(tPlan); tPlan = setTimeout(loadPlan, idle() ? 30 * MIN : 10 * MIN);
@@ -301,3 +307,5 @@ function clock() { const n = Date.now(); $('#clock').textContent = fmt(n); $('#d
 $('#demo').hidden = !DEMO; go('board'); clock(); drawAll();
 setInterval(() => { clock(); tick(); }, 1000); setInterval(drawAll, 30e3);
 loadLive(); loadPlan();
+addEventListener('online', () => { offline = false; refreshAll(); }); addEventListener('offline', drawHealth);
+if ('serviceWorker' in navigator && !DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});

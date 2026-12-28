@@ -1,7 +1,7 @@
 // Garmin-Uhr. GET: Daten für eine verbundene Uhr. POST/DELETE: Uhr mit Dienstplan-Code verbinden oder trennen.
 import { timingSafeEqual } from 'node:crypto';
 import { applyMoves, fromMove, present } from '../lib/plan.mjs';
-import { planStore, refresh } from '../lib/refresh.mjs';
+import { hasPlan, loadPlan } from '../lib/source.mjs';
 import { fetchRoster, readDuty, writeDuty } from '../lib/roster.mjs';
 import { poll, readState } from '../lib/track.mjs';
 import { cleanId, hash, readWatches, roleOf, summary, writeWatches } from '../lib/watch.mjs';
@@ -37,12 +37,10 @@ export default async req => {
   if ((!quiet || near) && now - (state.polled || 0) > 100e3) { await poll(now); state = await readState(); }
   const moves = state.moves || [], bout = state.bout || {};
   let flights;
-  if (process.env.AEROAPI_KEY) {
-    let st;
-    try { st = !quiet && duty.flights.some(f => Math.abs(now - f.std) < 12 * H) ? (await refresh(now, moves, bout)).state : (await planStore().get('state', { type: 'json' })) || {}; }
-    catch (e) { console.error(e); st = {}; }
-    const rest = applyMoves(st.flights, moves, bout);
-    flights = [...Object.values(st.flights || {}).map(present), ...rest.map(fromMove)];
+  if (hasPlan()) {
+    const open = !quiet && duty.flights.some(f => Math.abs(now - f.std) < 12 * H), p = (await loadPlan(now, moves, bout, { background: true, open })).flights;
+    const rest = applyMoves(p, moves, bout);
+    flights = [...Object.values(p).map(present), ...rest.map(fromMove)];
   } else flights = moves.map(fromMove);
   return reply(summary({ flights, roster: duty.flights, live: state.last, now, owner: role === 'owner', name: (process.env.ROSTER_NAME || '').trim().slice(0, 20) }));
 };

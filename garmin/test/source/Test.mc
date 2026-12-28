@@ -56,3 +56,29 @@ function turnsPages(logger as Test.Logger) as Lang.Boolean {
 function loadFont(id as Lang.ResourceId) as Graphics.FontType {
     return WatchUi.loadResource(id) as Graphics.FontType;
 }
+
+// Ohne Netz: Fortschritt nach Zeit, danach Off-Block und On-Block von Hand
+(:test)
+function worksOffline(logger as Test.Logger) as Lang.Boolean {
+    Application.Storage.deleteValue("m");
+    var m = new Model();
+    var std = 1799000000;
+    var f = { "n" => "CS901", "ts" => std, "ta" => std + 7200, "t" => std, "te" => std + 7200, "sd" => "11:30", "d" => "11:30", "e" => "13:30", "dd" => 0, "da" => 0, "p" => -1, "c" => 1, "x" => 0, "s" => "Geplant" };
+    m.data = { "t" => std - 3600, "z" => 3600, "f" => [f], "l" => [] };
+    m.offline = true;
+    var before = m.current(f, std - 60);
+    var a = m.current(f, std + 1800);
+    m.mark(f, 0, std + 1200);
+    var b = m.current(f, std + 1200 + 3600);
+    var v = new FlightView(m);
+    v.fonts = [loadFont(Rez.Fonts.T0), loadFont(Rez.Fonts.T1), loadFont(Rez.Fonts.T2), loadFont(Rez.Fonts.T3), loadFont(Rez.Fonts.T4), loadFont(Rez.Fonts.T5)] as Lang.Array<Graphics.FontType>;
+    var ref = Graphics.createBufferedBitmap({ :width => 416, :height => 416 });
+    v.draw((ref.get() as Graphics.BufferedBitmap).getDc());
+    var menu = new FlightMenu(m, f);
+    m.mark(f, 1, std + 1200 + 6900);
+    var c = m.current(f, std + 9000);
+    logger.debug(before["s"] + " / " + a["s"] + " " + a["p"] + " / " + b["s"] + " " + b["dd"] + " " + b["da"] + " " + b["p"] + " / " + c["s"] + " " + c["da"] + " " + m.clock(0));
+    var ok = before["s"].equals("Geplant") && a["p"] == 25 && a["est"] == 1 && b["dd"] == 20 && b["da"] == 20 && b["p"] == 50 && b["c"] == 3 && c["da"] == 15 && c["p"] == 100 && m.clock(0).equals("01:00");
+    menu.choose(:clear);
+    return ok && m.marks().size() == 0 && f["dd"] == 0 && v.flight() != null;
+}

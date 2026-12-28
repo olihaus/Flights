@@ -89,10 +89,10 @@ export function applyMoves(flights, moves, bout = {}) {
 }
 
 // Antwort für die Anzeige: FlightAware-Zeiten gehen vor, ADS-B füllt die Lücken.
-// Blockzeiten bo/bi: 1. FlightAware, 2. Bewegung am Boden (ADS-B), 3. Runway-Zeit mit geplanter Rollzeit. boE/biE = geschätzt.
+// Blockzeiten bo/bi: 1. FlightAware, 2. Bewegung am Boden (ADS-B), 3. Angabe des Flughafens (AeroDataBox), 4. Runway-Zeit mit geplanter Rollzeit. boE/biE = geschätzt.
 export function present(f) {
   const off = f.off ?? f.aoff ?? null, on = f.on ?? f.aon ?? null;
-  const bo = f.out ?? f.about ?? (off && f.soff ? off - (f.soff - f.std) : null), bi = f.in ?? f.abin ?? (on && f.son && f.sta ? on + (f.sta - f.son) : null);
+  const bo = f.out ?? f.about ?? f.eout ?? (off && f.soff ? off - (f.soff - f.std) : null), bi = f.in ?? f.abin ?? f.ein ?? (on && f.son && f.sta ? on + (f.sta - f.son) : null);
   return { ...f, off, on, bo, bi, boE: !!bo && !f.out, biE: !!bi && !f.in };
 }
 export const fromMove = m => ({

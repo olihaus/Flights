@@ -26,6 +26,7 @@ const key = t => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(t);
 const dayName = (t, now) => key(t) === key(now) ? 'Heute' : key(t) === key(now + 24 * H) ? 'Morgen'
   : new Intl.DateTimeFormat('de-CH', { timeZone: TZ, weekday: 'short', day: 'numeric', month: 'numeric' }).format(t).replace(',', '');
 const nm = (p, q) => { const k = Math.PI / 180, x = (q[1] - p[1]) * k * Math.cos((p[0] + q[0]) / 2 * k), y = (q[0] - p[0]) * k; return Math.hypot(x, y) * 3440; };
+const tzOffset = t => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' }).formatToParts(t).map(x => [x.type, +x.value])); return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(t / M) * M) / 1000); };
 const city = c => NAMES[c] || c || '';
 const progress = (a, from, to) => { const A = AIRPORTS[from], B = AIRPORTS[to]; if (!a || !A || !B) return null; const x = nm(A, [a.lat, a.lon]), y = nm([a.lat, a.lon], B); return Math.round(100 * x / (x + y)); };
 
@@ -41,7 +42,7 @@ function row(f, live, now) {
   else if (air) { s = 'In der Luft'; c = da > 15 ? 3 : 2; p = progress(a, from, to) ?? (f.off && f.eon ? Math.round(100 * (now - f.off) / (f.eon - f.off)) : -1); p = Math.max(-1, Math.min(99, p)); }
   else if (f.bo) { s = 'Off-Block'; c = dd > 15 ? 3 : 2; }
   else { s = dd > 15 ? 'Verspätet' : 'Geplant'; c = dd > 15 ? 3 : 1; }
-  return { n: f.iata || f.icao || '', a: from, b: to, z: city(to), r: f.reg || '', w: dayName(f.std, now), sd: hm(f.std), sa: hm(f.sta), d: hm(dep), e: hm(arr), de: f.bo && f.boE ? 1 : 0, ae: f.bi && f.biE ? 1 : 0, dd, da, s, c, p, t: Math.round(dep / 1000), x: f.on || f.in ? 1 : 0 };
+  return { n: f.iata || f.icao || '', a: from, b: to, z: city(to), r: f.reg || '', w: dayName(f.std, now), sd: hm(f.std), sa: hm(f.sta), d: hm(dep), e: hm(arr), de: f.bo && f.boE ? 1 : 0, ae: f.bi && f.biE ? 1 : 0, dd, da, s, c, p, t: Math.round(dep / 1000), ts: Math.round(f.std / 1000), ta: f.sta ? Math.round(f.sta / 1000) : 0, te: arr ? Math.round(arr / 1000) : 0, x: f.on || f.in ? 1 : 0 };
 }
 
 export function summary({ flights, roster, live, now, owner, name }) {
@@ -54,5 +55,5 @@ export function summary({ flights, roster, live, now, owner, name }) {
     const from = f?.from?.code || a.from || '', to = f?.to?.code || a.to || '';
     return { n: f?.iata || a.cs || a.reg, a: from, b: to, f: a.alt >= 7000 ? 'FL' + String(Math.round(a.alt / 100)).padStart(3, '0') : a.alt == null ? '' : Math.round(a.alt / 100) * 100 + ' ft', m: f?.mine ? 1 : 0 };
   });
-  return { v: 1, t: Math.round(now / 1000), u: hm(now), o: owner ? 1 : 0, h: name || '', f: mine, l: air };
+  return { v: 2, z: tzOffset(now), t: Math.round(now / 1000), u: hm(now), o: owner ? 1 : 0, h: name || '', f: mine, l: air };
 }

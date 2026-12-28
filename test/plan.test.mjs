@@ -183,3 +183,25 @@ test('Garmin: verbinden, abrufen, sperren', async () => {
   await q('DELETE', { 'x-roster-code': 'geheim-1234' }); assert.equal((await q('GET', { 'x-watch': 'ABCD2345' })).status, 401);
   globalThis.fetch = f0; await srv.stop();
 });
+
+import { parseBoard, choose, merge as mergeAdb } from '../netlify/lib/adb.mjs';
+const u = t => ({ utc: z(t).slice(0, 16).replace('T', ' ') + 'Z' });
+const leg = (number, icao, a, b, t, x = {}) => ({ number, callSign: x.cs, status: x.status || 'Expected', codeshareStatus: 'IsOperator', isCargo: false, aircraft: x.reg ? { reg: x.reg } : { model: 'A320' }, airline: { icao },
+  departure: { ...(a && { airport: { iata: a } }), scheduledTime: u(t), ...x.d }, arrival: { ...(b && { airport: { iata: b } }), scheduledTime: u(t + 2 * H), ...x.a } });
+test('AeroDataBox: nur Chair und Enter Air STR-PRN', () => {
+  const zrh = parseBoard({ departures: [leg('CS 100', 'CSW', null, 'PMI', T, { reg: 'HB-JOO', status: 'Departed', d: { revisedTime: u(T + 20 * M), runwayTime: u(T + 33 * M) } }), leg('LX 1', 'SWR', null, 'JFK', T), leg('XX 7', 'XXX', null, 'BER', T, { reg: 'HB-JOK' })], arrivals: [leg('CS 101', 'CSW', 'PMI', null, T + 3 * H, { status: 'Canceled' })] }, 'ZRH');
+  assert.deepEqual(zrh.map(f => f.iata), ['CS100', 'XX7', 'CS101']); assert.equal(zrh[2].cancelled, true); assert.equal(zrh[0].icao, 'CSW100');
+  const p = present(zrh[0]); assert.deepEqual([(p.bo - p.std) / M, p.boE, p.from.code, p.to.code], [20, true, 'ZRH', 'PMI']);
+  const str = parseBoard({ arrivals: [leg('E4 2620', 'ENT', 'PRN', null, T), leg('E4 9999', 'ENT', 'PRN', null, T, { reg: 'SP-ESA' }), leg('E4 55', 'ENT', 'HRG', null, T)], departures: [leg('E4 2621', 'ENT', null, 'PRN', T + 3 * H, { reg: 'HB-JOP' })] }, 'STR');
+  assert.deepEqual(str.map(f => f.iata), ['E42621', 'E42620']); assert.deepEqual(parseBoard({}, 'BSL'), []);
+  const m = globalThis.mergeRoster(str.map(present), [{ no: 'E42620', from: 'PRN', to: 'STR', std: T, sta: T + 2 * H, reg: 'HB-JOP' }]); assert.equal(m.filter(f => f.mine).length, 1); assert.equal(m.length, 2);
+  assert.equal(mergeAdb({ reg: 'HB-JOK', off: 5 }, { reg: null, off: null, etd: 7 }).reg, 'HB-JOK');
+});
+test('AeroDataBox: Tagesgrenze und Monatsverbrauch', () => {
+  const st = {}; let month = 0, maxDay = 0, zrh = 0, fresh = 0; const t0 = Date.parse('2026-07-01T04:00:00+02:00');
+  for (let d = 0; d < 31; d++) { for (let m = 0; m < 20 * 60; m += 2) { const now = t0 + d * 24 * H + m * M, open = m % 60 === 0;
+      const c = choose(st, now, { airports: ['ZRH', 'STR', 'BSL'], perDay: 12, open }); assert(c.length <= 3);
+      for (const x of c) { st.today += 2; month += 2; if (x.k) { const hit = x.ap === 'ZRH' || x.k === 'STR1' || (x.k === 'BSL0' && d % 7 === 5); st.base[x.k] = 1; st.seen[x.k] = { asked: now, hit: hit ? now : st.seen[x.k]?.hit || 0 }; if (x.ap === 'ZRH') zrh++; } else { st.fresh = now; fresh++; }
+        st.flights = { a: { std: now, sta: now + 2 * H, from: { code: 'ZRH' }, to: { code: 'PRN' } } }; } } maxDay = Math.max(maxDay, st.today); }
+  console.log('AeroDataBox Einheiten', { month, maxDay, zrhProTag: zrh / 31, auffrischungenProTag: +(fresh / 31).toFixed(1) }); assert(month <= 372); assert(maxDay <= 12); assert(zrh >= 61);
+});

@@ -53,6 +53,12 @@ class FlightView extends WatchUi.View {
         return true;
     }
 
+    // Flug der aktuellen Seite
+    function flight() as Lang.Dictionary? {
+        var l = _model.list("f");
+        return _model.paired && page < l.size() ? l[page] as Lang.Dictionary : null;
+    }
+
     function onUpdate(dc as Graphics.Dc) as Void {
         draw(dc);
     }
@@ -68,7 +74,8 @@ class FlightView extends WatchUi.View {
             return;
         }
         if (_model.data == null) {
-            drawNote(dc, _model.error != null ? _model.error as Lang.String : "Lade Flüge", _model.error != null ? "START: nochmals" : "");
+            var note = _model.offline ? "Kein Netz" : _model.error;
+            drawNote(dc, note != null ? note as Lang.String : "Lade Flüge", note != null ? "START: nochmals" : "");
             return;
         }
         var flights = _model.list("f");
@@ -81,7 +88,7 @@ class FlightView extends WatchUi.View {
         } else if (flights.size() == 0) {
             drawNote(dc, "Keine Flüge geplant", "in den nächsten 45 Tagen");
         } else {
-            drawFlight(dc, flights[page] as Lang.Dictionary);
+            drawFlight(dc, _model.current(flights[page] as Lang.Dictionary, Time.now().value()));
         }
         drawDots(dc, n);
         drawFoot(dc);
@@ -181,11 +188,23 @@ class FlightView extends WatchUi.View {
         var c = num(f, "c");
         var p = f["p"] instanceof Lang.Number ? f["p"] as Lang.Number : -1;
         var left = num(f, "t") - Time.now().value();
-        if (c == 4 || p >= 0 || num(f, "x") == 1 || left < 60 || left > 48 * 3600) {
+        if (c == 4 || num(f, "x") == 1) {
             return "";
         }
-        var min = left / 60;
-        return min < 60 ? "in " + min + " min" : "in " + (min / 60) + " h " + (min % 60).format("%02d");
+        if (p >= 0) {
+            // Unterwegs: Zeit bis On-Block, ohne Netz als geschätzt markiert
+            left = num(f, "te") - Time.now().value();
+            return left < 60 ? "" : (num(f, "est") == 1 ? "ca. " : "") + "noch " + span(left);
+        }
+        if (left < 60 || left > 48 * 3600) {
+            return "";
+        }
+        return "in " + span(left);
+    }
+
+    private function span(sec as Lang.Number) as Lang.String {
+        var min = sec / 60;
+        return min < 60 ? min + " min" : (min / 60) + " h " + (min % 60).format("%02d");
     }
 
     private function drawAir(dc as Graphics.Dc, rows as Lang.Array) as Void {
@@ -228,6 +247,8 @@ class FlightView extends WatchUi.View {
         var c = GREY;
         if (_model.loading) {
             s = "Lade";
+        } else if (_model.offline) {
+            s = "Offline, " + s;
         } else if (_model.error != null) {
             s = _model.error as Lang.String;
             c = AMBER;
