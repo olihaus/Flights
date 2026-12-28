@@ -1,6 +1,6 @@
 // App-Dateien für den Start ohne Netz. Mit Netz gilt immer die aktuelle Version.
-const CACHE = 'chair-v1';
-const FILES = ['./', 'style.css', 'config.js', 'roster.js', 'demo.js', 'app.js', 'icon.png', 'manifest.webmanifest', 'vendor/airports.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/land.json',
+const CACHE = 'chair-v2';
+const FILES = ['./', 'style.css', 'config.js', 'roster.js', 'plane.js', 'demo.js', 'app.js', 'icon.png', 'manifest.webmanifest', 'vendor/airports.js', 'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/land.json',
   'fonts/b612-latin-400-normal.woff2', 'fonts/b612-latin-700-normal.woff2', 'fonts/b612-mono-latin-400-normal.woff2', 'fonts/b612-mono-latin-700-normal.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x)))).then(() => self.clients.claim())); });

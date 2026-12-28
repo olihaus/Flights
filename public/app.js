@@ -92,7 +92,8 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { la
 const setFollow = v => { follow = v; $('#fit').hidden = v; if (v) fit(); };
 map.on('dragstart', () => setFollow(false));
 map.getContainer().addEventListener('wheel', () => setFollow(false), { passive: true });
-const PLANE = t => `<svg viewBox="0 0 32 32" style="transform:rotate(${t || 0}deg)"><path fill="currentColor" stroke="var(--bg)" stroke-width="1" d="M16 2c1.2 0 1.9 1.7 1.9 3.6v6.2l11 6.6v2.5l-11-3.3v6.6l3.4 2.6V29L16 27.5 10.7 29v-2.2l3.4-2.6v-6.6l-11 3.3v-2.5l11-6.6V5.600C14.100 3.700 14.800 2 16 2z"/></svg>`;
+// A320 von oben: Rumpf, gepfeilte Flügel, zwei Triebwerke
+const PLANE = t => `<svg viewBox="0 0 40 40" style="transform:rotate(${t || 0}deg)"><path fill="currentColor" stroke="var(--bg)" stroke-width="1" stroke-linejoin="round" d="M20 1.500C21.500 1.500 22.200 3.700 22.200 6V14.3L24.600 15.900V13.200C24.600 12 27.600 12 27.600 13.200V17.900L38.300 25V27.300L22.200 22.200V31.600L27.500 35.300V37L20 35.300L12.500 37V35.300L17.800 31.600V22.200L1.700 27.300V25L12.400 17.900V13.200C12.400 12 15.400 12 15.400 13.200V15.900L17.800 14.300V6C17.800 3.700 18.500 1.500 20 1.500Z"/></svg>`;
 
 const APT = { BSL: { direction: 'left', offset: [-6, 0] }, OHD: { direction: 'left', offset: [-6, 0] }, SKP: { direction: 'right', offset: [6, 0] }, PRN: { direction: 'top', offset: [0, -5] } };
 function routeOf(reg) { const a = airborne(reg), f = flightOf(reg); return { f, from: f?.from?.code || a?.from, to: f?.to?.code || a?.to }; }
@@ -137,7 +138,7 @@ function tick() {
     let m = marks[reg]; if (!m) m = marks[reg] = L.marker(p, { interactive: false, keyboard: false }).addTo(map);
     m.setLatLng(p);
     if (m.sig !== sig) {
-      m.sig = sig; m.setIcon(L.divIcon({ className: 'plane' + (old ? ' old' : '') + (f?.mine ? ' mine' : ''), html: PLANE(a.trk), iconSize: [34, 34] }));
+      m.sig = sig; m.setIcon(L.divIcon({ className: 'plane' + (old ? ' old' : '') + (f?.mine ? ' mine' : ''), html: PLANE(a.trk), iconSize: [40, 40] }));
       const v = a.vs > 300 ? '↑' : a.vs < -300 ? '↓' : '', alt = a.alt == null ? '' : a.alt >= 7000 ? 'FL' + String(Math.round(a.alt / 100)).padStart(3, '0') : Math.round(a.alt / 100) * 100 + ' ft';
       m.unbindTooltip().bindTooltip(`${esc(f?.iata || a.cs || reg)}<span>${esc(alt)}${v} ${a.gs == null ? '' : Math.round(a.gs) + ' kt'}${old ? '<br>Signal alt' : ''}</span>`, { permanent: true, direction: pl.dir, offset: pl.off, className: 'tag' + (f?.mine ? ' mine' : '') });
     }
@@ -146,7 +147,7 @@ function tick() {
 }
 
 /* ---------- Tafel, Flotte, Statistik ---------- */
-let lastRows = '', past = false;
+let lastRows = '', lastFleet = '', past = false;
 const shortDay = t => new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', weekday: 'short', day: 'numeric', month: 'numeric' }).format(t);
 function rowHtml(f, s, hist) {
   const dep = f.bo ?? (f.noplan ? f.off : f.etd), arr = f.bi ?? (f.noplan ? f.on : f.eta);
@@ -184,11 +185,11 @@ function drawBoard() {
   if (html !== lastRows) $('#rows').innerHTML = lastRows = html;
   const nx = all.concat(plan ? [] : roster.map(q => ({ mine: true, std: q.std, iata: q.no, to: { code: q.to } }))).find(f => f.mine && !f.cancelled && !f.on && !f.off && !f.bo && f.std > n - H);
   $('#next').hidden = !nx || onlyOn();
-  if (nx) $('#next').innerHTML = `<span>${esc(words().next)}</span><strong>${day(nx.std) === today ? 'Heute' : shortDay(nx.std)} ${fmt(nx.etd ?? nx.std)}</strong> ${esc(nx.iata)} nach ${esc(city(nx.to))}`;
+  if (nx) $('#next').innerHTML = `<div><span>${esc(words().next)}</span><strong>${day(nx.std) === today ? 'Heute' : shortDay(nx.std)} ${fmt(nx.etd ?? nx.std)}</strong> ${esc(nx.iata)} nach ${esc(city(nx.to))}</div>${window.airbus({ type: FLEET.find(x => x.reg === nx.reg)?.type, id: 'next' })}`;
 }
 function drawFleet() {
-  const n = Date.now(), el = $('#fleet'); el.style.setProperty('--n', Math.max(1, fleet().length));
-  el.innerHTML = fleet().map(({ reg, type }) => {
+  const n = Date.now(), el = $('#fleet'); let html; el.style.setProperty('--n', Math.max(1, fleet().length));
+  html = fleet().map(({ reg, type }) => {
     const a = airborne(reg), g = live?.live?.[reg] || live?.last?.[reg], fl = (plan?.flights || []).filter(f => f.reg === reg && !f.cancelled); let l1, l2 = '', c = 'd';
     if (a) { const r = routeOf(reg), to = r.to; c = 'g'; l1 = to ? `${esc(r.from || '?')} nach ${esc(A[to]?.[2] || to)}` : `Fliegt als ${esc(a.cs || reg)}`; l2 = r.f?.eta ? `Ankunft ${fmt(r.f.eta)}` : A[to] && a.gs > 80 ? `Noch ${Math.round(nm([a.lat, a.lon], A[to]))} NM` : ''; }
     else {
@@ -197,8 +198,8 @@ function drawFleet() {
       if (cur) { c = 'g'; l1 = `${esc(cur.from?.code)} nach ${esc(city(cur.to))}`; l2 = 'Ausserhalb ADS-B-Empfang'; }
       else { l1 = at ? `Am Boden, ${esc(A[at]?.[2] || at)}` : g && !g.ground ? 'Signal verloren' : 'Kein Standort bekannt'; const nx = fl.find(f => !f.off && !f.on && (f.etd ?? f.std) > n - 30 * MIN); l2 = nx ? `Nächster Flug ${day(nx.std) === day(n) ? '' : new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', day: 'numeric', month: 'numeric' }).format(nx.std) + ' '}${fmt(nx.etd ?? nx.std)} nach ${esc(city(nx.to))}` : g ? `Zuletzt gesehen ${day(g.t) === day(n) ? '' : new Intl.DateTimeFormat('de-CH', { day: 'numeric', month: 'numeric' }).format(g.t) + ' '}${fmt(g.t)}` : ''; }
     }
-    return `<div class="ac${flightOf(reg)?.mine ? ' mine' : ''}"><h2>${esc(reg)}<span>${esc(type)}</span></h2><p class="${c}">${l1}</p><p class="d">${l2 || '&nbsp;'}</p></div>`;
-  }).join('');
+    return `<div class="ac${flightOf(reg)?.mine ? ' mine' : ''}"><h2>${esc(reg)}<span>${esc(type)}</span></h2>${window.airbus({ type, id: reg, ground: !a && l2 !== 'Ausserhalb ADS-B-Empfang' })}<p class="${c}">${l1}</p><p class="d">${l2 || '&nbsp;'}</p></div>`;
+  }).join(''); if (html !== lastFleet) el.innerHTML = lastFleet = html;
 }
 function drawStats() {
   const t = day(Date.now()), fl = (plan?.flights || []).filter(f => day(f.std) === t), ok = fl.filter(f => !f.cancelled), done = ok.filter(f => f.on || f.in || f.lost);
