@@ -63,6 +63,7 @@ class Model {
             offline = false;
             error = null;
             Application.Storage.setValue("d", d as Application.Storage.ValueType);
+            Alert.schedule();
         } else if (code == 401) {
             paired = false;
             data = null;
@@ -117,6 +118,7 @@ class Model {
             all[k] = i == 0 ? [t, 0] : [out, t];
         }
         Application.Storage.setValue("m", all as Application.Storage.ValueType);
+        Alert.schedule();
         WatchUi.requestUpdate();
     }
 
@@ -178,9 +180,20 @@ class Model {
         return i.hour.format("%02d") + ":" + i.min.format("%02d");
     }
 
-    // Seiten: jeder eigene Flug, danach «In der Luft»
+    // Flug mit Zubringer-Angabe, -1 = keiner
+    function feed() as Lang.Number {
+        var l = list("f");
+        for (var i = 0; i < l.size(); i++) {
+            if ((l[i] as Lang.Dictionary)["g"] instanceof Lang.Dictionary) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    // Seiten: jeder eigene Flug, nach dem nächsten sein Zubringer, zuletzt «In der Luft»
     function pages() as Lang.Number {
         var n = list("f").size();
-        return (n > 0 ? n : 1) + 1;
+        return (n > 0 ? n : 1) + 1 + (feed() >= 0 ? 1 : 0);
     }
 }

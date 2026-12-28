@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Lang;
 import Toybox.Time;
 import Toybox.WatchUi;
@@ -38,6 +39,8 @@ class FlightDelegate extends WatchUi.BehaviorDelegate {
             }
             menu.addItem(new WatchUi.MenuItem("Zeiten löschen", "Off-Block " + g["d"], :clear, {}));
         }
+        menu.addItem(new WatchUi.MenuItem("Vibration", Alert.enabled() ? "Ein: -5 min und Off-Block" : "Aus", :vibe, {}));
+        menu.addItem(new WatchUi.MenuItem("Alarm testen", "Danach App schliessen", :test, {}));
         menu.addItem(new WatchUi.MenuItem("Aktualisieren", null, :load, {}));
         WatchUi.pushView(menu, new FlightMenu(_model, f), WatchUi.SLIDE_UP);
         return true;
@@ -67,6 +70,16 @@ class FlightMenu extends WatchUi.Menu2InputDelegate {
             _model.mark(_flight, 1, now);
         } else if (id == :clear) {
             _model.mark(_flight, 0, null);
+        } else if (id == :vibe) {
+            var on = !Alert.enabled();
+            Application.Storage.setValue("al", on ? 1 : 0);
+            Alert.schedule();
+            Buzz.play(0, on ? "Vibration ein" : "Vibration aus");
+        } else if (id == :test) {
+            // Sofort vibrieren und den Hintergrund-Hinweis in höchstens 5 Minuten auslösen
+            Application.Storage.setValue("ts", 1);
+            Alert.schedule();
+            Buzz.play(1, "Hinweis folgt in max. 5 min");
         } else {
             _model.load();
         }

@@ -239,3 +239,14 @@ test('Landung ohne Empfang gilt erst nach der Prognose, auch bei alten Einträge
   p = present(old, T + 3 * H); assert.equal(p.on, T + 110 * M); assert.equal(p.bi, T + 2 * H); assert(p.biE);
 });
 test('Enter Air: Strecke stimmt auch bei falschem Standort', () => { const m = fromMove({ reg: 'HB-JOP', cs: 'ENT2620', t: T, off: null, on: T + H, from: 'STR', to: 'STR' }); assert.deepEqual([m.from.code, m.to.code], ['PRN', 'STR']); });
+
+test('Zubringer für die Uhr', async () => {
+  const { summary } = await import('../netlify/lib/watch.mjs'), r = [{ no: '901', from: 'ZRH', to: 'PRN', std: T + 3 * H, sta: T + 5 * H, reg: 'HB-JOK' }];
+  const inb = o => ({ id: 'i', iata: 'CS603', icao: 'CSW603', reg: 'HB-JOK', from: { code: 'PRN' }, to: { code: 'ZRH' }, std: T, sta: T + 2 * H, eta: T + 2 * H, off: T + 10 * M, bo: T, ...o });
+  const own = { id: 'o', iata: 'CS901', icao: 'CSW901', reg: 'HB-JOK', from: { code: 'ZRH' }, to: { code: 'PRN' }, std: T + 3 * H, etd: T + 3 * H, sta: T + 5 * H, eta: T + 5 * H };
+  const g = (o, w = {}) => summary({ flights: [inb(o), { ...own, ...w }], roster: r, live: {}, now: T + H, owner: true }).f[0];
+  let x = g({}); assert.equal(x.g.s, 'Unterwegs'); assert.equal(x.g.h, '60 min am Boden'); assert.equal(x.g.c, 1); assert.equal(x.ob, 0);
+  x = g({ eta: T + 2.75 * H }).g; assert.equal(x.c, 3); assert.match(x.h, /^Abflug wohl ab/);
+  assert.equal(g({ on: T + 50 * M, bi: T + 55 * M }).g.s, 'Ist da'); assert.equal(g({ to: { code: 'STR' } }).g.s, 'Fliegt zuerst dorthin');
+  x = g({}, { bo: T + H }); assert.equal(x.ob, 1); assert.equal(x.g, undefined);
+});

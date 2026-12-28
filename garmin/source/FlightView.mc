@@ -1,3 +1,4 @@
+import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
@@ -26,21 +27,36 @@ class FlightView extends WatchUi.View {
     }
 
     function onShow() as Void {
+        // Über den Hinweis geöffnet: jetzt richtig vibrieren
+        var wk = Application.Storage.getValue("wk");
+        if (wk instanceof Lang.Array) {
+            Application.Storage.deleteValue("wk");
+            if (Time.now().value() - ((wk as Lang.Array)[0] as Lang.Number) < 120) {
+                Buzz.play((wk as Lang.Array)[1] as Lang.Number, null);
+            }
+        }
         _model.load();
-        _timer.start(method(:onTick), 30000, true);
+        _timer.start(method(:onTick), 10000, true);
     }
 
     function onHide() as Void {
         _timer.stop();
     }
 
-    // Countdown alle 30 s nachführen, Daten alle 5 Minuten
+    // Erinnerung alle 10 s prüfen, Countdown alle 30 s, Daten alle 5 Minuten
     function onTick() as Void {
         _ticks++;
-        if (_ticks % 10 == 0) {
+        // Etwas früher als der Hintergrund, damit die offene App vibriert
+        var due = _model.paired ? Alert.fire(Time.now().value(), 12) : null;
+        if (due != null) {
+            Buzz.play((due as Lang.Array)[2] as Lang.Number, (due as Lang.Array)[0] as Lang.String);
+        }
+        if (_ticks % 30 == 0) {
             _model.load();
         }
-        WatchUi.requestUpdate();
+        if (_ticks % 3 == 0 || due != null) {
+            WatchUi.requestUpdate();
+        }
     }
 
     function turn(step as Lang.Number) as Lang.Boolean {
@@ -56,7 +72,14 @@ class FlightView extends WatchUi.View {
     // Flug der aktuellen Seite
     function flight() as Lang.Dictionary? {
         var l = _model.list("f");
-        return _model.paired && page < l.size() ? l[page] as Lang.Dictionary : null;
+        var i = index();
+        return _model.paired && i < l.size() ? l[i] as Lang.Dictionary : null;
+    }
+
+    // Seite in Flugnummer der Liste umrechnen. Der Zubringer gehört zum Flug davor.
+    private function index() as Lang.Number {
+        var g = _model.feed();
+        return g >= 0 && page > g ? page - 1 : page;
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
@@ -85,10 +108,12 @@ class FlightView extends WatchUi.View {
         }
         if (page == n - 1) {
             drawAir(dc, _model.list("l"));
+        } else if (_model.feed() >= 0 && page == _model.feed() + 1) {
+            drawFeeder(dc, flights[_model.feed()] as Lang.Dictionary);
         } else if (flights.size() == 0) {
             drawNote(dc, "Keine Flüge geplant", "in den nächsten 45 Tagen");
         } else {
-            drawFlight(dc, _model.current(flights[page] as Lang.Dictionary, Time.now().value()));
+            drawFlight(dc, _model.current(flights[index()] as Lang.Dictionary, Time.now().value()));
         }
         drawDots(dc, n);
         drawFoot(dc);
@@ -102,6 +127,23 @@ class FlightView extends WatchUi.View {
     private function num(f as Lang.Dictionary, k as Lang.String) as Lang.Number {
         var x = f[k];
         return x instanceof Lang.Number ? x as Lang.Number : 0;
+    }
+
+    // Zubringer: wo ist das Flugzeug, und reicht die Zeit am Boden?
+    private function drawFeeder(dc as Graphics.Dc, f as Lang.Dictionary) as Void {
+        var g = f["g"] as Lang.Dictionary;
+        var w = dc.getWidth();
+        var h = dc.getHeight();
+        var c = color(num(g, "c"));
+        text(dc, w / 2, h * 13 / 100, fonts[0], "Flugzeug für " + str(f, "n"), GREY);
+        text(dc, w / 2, h * 24 / 100, fonts[3], str(g, "r"), Graphics.COLOR_WHITE);
+        var a = str(g, "a");
+        text(dc, w / 2, h * 37 / 100, fit(dc, a, w * 78 / 100), a, Graphics.COLOR_WHITE);
+        if (!str(g, "e").equals("")) {
+            text(dc, w / 2, h * 52 / 100, fonts[5], str(g, "e"), Graphics.COLOR_WHITE);
+        }
+        text(dc, w / 2, h * 66 / 100, fonts[2], str(g, "s"), c);
+        text(dc, w / 2, h * 77 / 100, fonts[0], str(g, "h"), num(g, "c") == 3 ? AMBER : Graphics.COLOR_WHITE);
     }
 
     private function color(c as Lang.Number) as Lang.Number {
@@ -160,7 +202,12 @@ class FlightView extends WatchUi.View {
         text(dc, xl, h * 60 / 100, fonts[0], plan(f, "sd", "d", "de"), GREY);
         text(dc, xr, h * 60 / 100, fonts[0], plan(f, "sa", "e", "ae"), GREY);
 
-        text(dc, cx, h * 71 / 100, fonts[2], str(f, "s") + delay(f), c);
+        var g = f["g"];
+        if (g instanceof Lang.Dictionary && (g as Lang.Dictionary)["c"] == 3 && p < 0) {
+            text(dc, cx, h * 71 / 100, fonts[2], "Zubringer spät", AMBER);
+        } else {
+            text(dc, cx, h * 71 / 100, fonts[2], str(f, "s") + delay(f), c);
+        }
         var last = countdown(f);
         text(dc, cx, h * 81 / 100, fonts[0], last.equals("") ? str(f, "r") : last, Graphics.COLOR_WHITE);
     }

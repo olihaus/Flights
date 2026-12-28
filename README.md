@@ -39,6 +39,10 @@ Quellcode in `garmin/`. GitHub baut die App selbst (Actions, «Garmin-App bauen�
 
 START auf einer Flugseite öffnet das Menü: Off-Block jetzt, On-Block jetzt, Zeiten löschen, Aktualisieren. Das geht ohne Netz, die Zeiten bleiben auf der Uhr. Ohne Netz rechnet die Uhr Fortschritt und Restzeit nach Zeit weiter («ca.»).
 
+Zubringer: eigene Seite direkt nach dem nächsten Flug. Wird es knapp, steht auf der Flugseite «Zubringer spät».
+
+Erinnerung 5 Minuten vor und zum erwarteten Off-Block (geplante oder verschobene Zeit). Bei offener App vibriert die Uhr. Bei geschlossener App erlaubt Garmin nur einen Hinweis; ob die Uhr dabei vibriert, zeigt «Alarm testen» im Menü. Dort lässt sich die Vibration auch ausschalten. Bei Gästen ist sie zuerst aus.
+
 Abfrage: beim Öffnen, offen alle 5 Minuten, im Hintergrund alle 30 Minuten. Ein geänderter Code sperrt alle Uhren, die damit verbunden wurden.
 
 ## Kosten

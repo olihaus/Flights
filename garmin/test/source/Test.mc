@@ -57,6 +57,61 @@ function loadFont(id as Lang.ResourceId) as Graphics.FontType {
     return WatchUi.loadResource(id) as Graphics.FontType;
 }
 
+// Erinnerungen: 5 min vorher, zum Off-Block, nicht doppelt, aber neu bei Verschiebung
+(:test)
+function remindsOffBlock(logger as Test.Logger) as Lang.Boolean {
+    Application.Storage.deleteValue("m");
+    Application.Storage.deleteValue("ad");
+    Application.Storage.deleteValue("al");
+    Application.Storage.deleteValue("ts");
+    var t = 1799000000;
+    var f = { "n" => "CS901", "a" => "ZRH", "b" => "PRN", "d" => "11:30", "ts" => t, "t" => t, "c" => 1, "x" => 0, "ob" => 0 };
+    Application.Storage.setValue("d", { "o" => 1, "f" => [f] });
+    var ok = Alert.fire(t - 400, 0) == null;
+    // Lauf kurz vor der Erinnerung, danach genau zur Erinnerung
+    ok = ok && Alert.wakeAt(t - 1200, 0) == t - 605 && Alert.wakeAt(t - 600, t - 605) == t - 295 && Alert.wakeAt(t - 7200, 0) == t - 5400;
+    var a = Alert.fire(t - 295, 0);
+    ok = ok && a != null && (a as Lang.Array)[2] == 0 && Alert.fire(t - 200, 0) == null;
+    ok = ok && Alert.wakeAt(t - 290, t - 295) == t + 6;
+    var b = Alert.fire(t + 6, 0);
+    ok = ok && b != null && (b as Lang.Array)[2] == 1 && Alert.fire(t + 60, 0) == null;
+    f["t"] = t + 1800;
+    Application.Storage.setValue("d", { "o" => 1, "f" => [f] });
+    ok = ok && Alert.fire(t + 1505, 0) != null;
+    f["ob"] = 1;
+    Application.Storage.setValue("d", { "o" => 1, "f" => [f] });
+    ok = ok && Alert.fire(t + 1805, 0) == null;
+    f["ob"] = 0;
+    Application.Storage.setValue("d", { "o" => 0, "f" => [f] });
+    ok = ok && Alert.fire(t + 1805, 0) == null && Buzz.pattern(1).size() == 6;
+    Application.Storage.deleteValue("d");
+    Application.Storage.deleteValue("ad");
+    return ok;
+}
+
+// Zubringer-Seite steht direkt nach ihrem Flug
+(:test)
+function showsFeeder(logger as Test.Logger) as Lang.Boolean {
+    var m = new Model();
+    var v = new FlightView(m);
+    v.fonts = [loadFont(Rez.Fonts.T0), loadFont(Rez.Fonts.T1), loadFont(Rez.Fonts.T2), loadFont(Rez.Fonts.T3), loadFont(Rez.Fonts.T4), loadFont(Rez.Fonts.T5)] as Lang.Array<Graphics.FontType>;
+    var ref = Graphics.createBufferedBitmap({ :width => 416, :height => 416 });
+    var dc = (ref.get() as Graphics.BufferedBitmap).getDc();
+    var g = { "r" => "HB-JOK", "a" => "aus Pristina", "e" => "16:51", "s" => "Unterwegs", "h" => "Abflug wohl ab 17:26", "c" => 3 };
+    m.data = { "f" => [{ "n" => "CS901", "g" => g }, { "n" => "CS902" }], "l" => [] };
+    var ok = m.pages() == 4;
+    for (var i = 0; i < 4; i++) {
+        v.page = i;
+        v.draw(dc);
+    }
+    v.page = 1;
+    ok = ok && (v.flight() as Lang.Dictionary)["n"].equals("CS901");
+    v.page = 2;
+    ok = ok && (v.flight() as Lang.Dictionary)["n"].equals("CS902");
+    v.page = 3;
+    return ok && v.flight() == null;
+}
+
 // Ohne Netz: Fortschritt nach Zeit, danach Off-Block und On-Block von Hand
 (:test)
 function worksOffline(logger as Test.Logger) as Lang.Boolean {

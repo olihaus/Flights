@@ -1,8 +1,6 @@
 import Toybox.Application;
-import Toybox.Background;
 import Toybox.Lang;
 import Toybox.System;
-import Toybox.Time;
 import Toybox.WatchUi;
 
 (:background :glance)
@@ -12,7 +10,7 @@ class ChairApp extends Application.AppBase {
     }
 
     function getInitialView() {
-        schedule();
+        Alert.schedule();
         var model = new Model();
         var view = new FlightView(model);
         return [view, new FlightDelegate(model, view)];
@@ -20,21 +18,12 @@ class ChairApp extends Application.AppBase {
 
     (:glance)
     function getGlanceView() {
-        schedule();
+        Alert.schedule();
         return [new FlightGlance()];
     }
 
     function getServiceDelegate() {
         return [new Service()];
-    }
-
-    // Alle 30 Minuten im Hintergrund aktualisieren
-    function schedule() as Void {
-        try {
-            Background.registerForTemporalEvent(new Time.Duration(30 * 60));
-        } catch (e) {
-            // Zeitplan besteht schon oder ist gerade nicht erlaubt
-        }
     }
 
     function onBackgroundData(data) {
