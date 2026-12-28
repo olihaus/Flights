@@ -17,6 +17,8 @@ class FlightView extends WatchUi.View {
     private var _timer as Timer.Timer = new Timer.Timer();
     private var _ticks as Lang.Number = 0;
     var page as Lang.Number = 0;
+    // XTINY, TINY, SMALL, MEDIUM, LARGE, Zahlen (im Test durch eigene Schriften ersetzt)
+    var fonts as Lang.Array<Graphics.FontType> = [Graphics.FONT_XTINY, Graphics.FONT_TINY, Graphics.FONT_SMALL, Graphics.FONT_MEDIUM, Graphics.FONT_LARGE, Graphics.FONT_NUMBER_MILD] as Lang.Array<Graphics.FontType>;
 
     function initialize(model as Model) {
         View.initialize();
@@ -100,17 +102,16 @@ class FlightView extends WatchUi.View {
     }
 
     // Grösste Schrift, die in die Breite passt
-    private function fit(dc as Graphics.Dc, s as Lang.String, w as Lang.Number) as Graphics.FontDefinition {
-        var fonts = [Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY];
-        for (var i = 0; i < fonts.size(); i++) {
+    private function fit(dc as Graphics.Dc, s as Lang.String, w as Lang.Number) as Graphics.FontType {
+        for (var i = 4; i > 0; i--) {
             if (dc.getTextWidthInPixels(s, fonts[i]) <= w) {
                 return fonts[i];
             }
         }
-        return Graphics.FONT_XTINY;
+        return fonts[0];
     }
 
-    private function text(dc as Graphics.Dc, x as Lang.Number, y as Lang.Number, font as Graphics.FontDefinition, s as Lang.String, c as Lang.Number) as Void {
+    private function text(dc as Graphics.Dc, x as Lang.Number, y as Lang.Number, font as Graphics.FontType, s as Lang.String, c as Lang.Number) as Void {
         dc.setColor(c, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, y, font, s, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     }
@@ -136,25 +137,25 @@ class FlightView extends WatchUi.View {
         }
         dc.setPenWidth(1);
 
-        text(dc, cx, h * 13 / 100, Graphics.FONT_XTINY, str(f, "w") + "  " + str(f, "n"), GREY);
+        text(dc, cx, h * 13 / 100, fonts[0], str(f, "w") + "  " + str(f, "n"), GREY);
         var to = str(f, "z");
         text(dc, cx, h * 24 / 100, fit(dc, to, w * 66 / 100), to, Graphics.COLOR_WHITE);
 
         // Abflug links, Ankunft rechts
         var xl = w * 29 / 100;
         var xr = w * 71 / 100;
-        text(dc, xl, h * 37 / 100, Graphics.FONT_XTINY, str(f, "a"), GREY);
-        text(dc, xr, h * 37 / 100, Graphics.FONT_XTINY, str(f, "b"), GREY);
-        text(dc, xl, h * 49 / 100, Graphics.FONT_NUMBER_MILD, str(f, "d"), num(f, "dd") > 15 ? AMBER : Graphics.COLOR_WHITE);
-        text(dc, xr, h * 49 / 100, Graphics.FONT_NUMBER_MILD, str(f, "e"), num(f, "da") > 15 ? AMBER : Graphics.COLOR_WHITE);
+        text(dc, xl, h * 37 / 100, fonts[0], str(f, "a"), GREY);
+        text(dc, xr, h * 37 / 100, fonts[0], str(f, "b"), GREY);
+        text(dc, xl, h * 49 / 100, fonts[5], str(f, "d"), num(f, "dd") > 15 ? AMBER : Graphics.COLOR_WHITE);
+        text(dc, xr, h * 49 / 100, fonts[5], str(f, "e"), num(f, "da") > 15 ? AMBER : Graphics.COLOR_WHITE);
         dc.setColor(DARK, Graphics.COLOR_TRANSPARENT);
         dc.drawLine(cx, h * 35 / 100, cx, h * 64 / 100);
-        text(dc, xl, h * 60 / 100, Graphics.FONT_XTINY, plan(f, "sd", "d", "de"), GREY);
-        text(dc, xr, h * 60 / 100, Graphics.FONT_XTINY, plan(f, "sa", "e", "ae"), GREY);
+        text(dc, xl, h * 60 / 100, fonts[0], plan(f, "sd", "d", "de"), GREY);
+        text(dc, xr, h * 60 / 100, fonts[0], plan(f, "sa", "e", "ae"), GREY);
 
-        text(dc, cx, h * 71 / 100, Graphics.FONT_SMALL, str(f, "s") + delay(f), c);
+        text(dc, cx, h * 71 / 100, fonts[2], str(f, "s") + delay(f), c);
         var last = countdown(f);
-        text(dc, cx, h * 81 / 100, Graphics.FONT_XTINY, last.equals("") ? str(f, "r") : last, Graphics.COLOR_WHITE);
+        text(dc, cx, h * 81 / 100, fonts[0], last.equals("") ? str(f, "r") : last, Graphics.COLOR_WHITE);
     }
 
     // Planzeit nur zeigen, wenn sie abweicht. ≈ = geschätzt
@@ -190,9 +191,9 @@ class FlightView extends WatchUi.View {
     private function drawAir(dc as Graphics.Dc, rows as Lang.Array) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
-        text(dc, w / 2, h * 15 / 100, Graphics.FONT_SMALL, "In der Luft", Graphics.COLOR_WHITE);
+        text(dc, w / 2, h * 15 / 100, fonts[2], "In der Luft", Graphics.COLOR_WHITE);
         if (rows.size() == 0) {
-            text(dc, w / 2, h / 2, Graphics.FONT_TINY, "Gerade kein Flug", GREY);
+            text(dc, w / 2, h / 2, fonts[1], "Gerade kein Flug", GREY);
             return;
         }
         var n = rows.size() < 5 ? rows.size() : 5;
@@ -205,10 +206,10 @@ class FlightView extends WatchUi.View {
             var route = from.equals("") && to.equals("") ? "" : (from.equals("") ? "?" : from) + "-" + (to.equals("") ? "?" : to);
             var c = num(r, "m") == 1 ? RED : BLUE;
             dc.setColor(c, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w * 14 / 100, y, Graphics.FONT_XTINY, str(r, "n"), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
-            text(dc, w * 53 / 100, y, Graphics.FONT_XTINY, route, Graphics.COLOR_WHITE);
+            dc.drawText(w * 14 / 100, y, fonts[0], str(r, "n"), Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
+            text(dc, w * 53 / 100, y, fonts[0], route, Graphics.COLOR_WHITE);
             dc.setColor(GREY, Graphics.COLOR_TRANSPARENT);
-            dc.drawText(w * 87 / 100, y, Graphics.FONT_XTINY, str(r, "f"), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
+            dc.drawText(w * 87 / 100, y, fonts[0], str(r, "f"), Graphics.TEXT_JUSTIFY_RIGHT | Graphics.TEXT_JUSTIFY_VCENTER);
             y += gap;
         }
     }
@@ -231,26 +232,26 @@ class FlightView extends WatchUi.View {
             s = _model.error as Lang.String;
             c = AMBER;
         }
-        text(dc, dc.getWidth() / 2, dc.getHeight() * 90 / 100, Graphics.FONT_XTINY, s, c);
+        text(dc, dc.getWidth() / 2, dc.getHeight() * 90 / 100, fonts[0], s, c);
     }
 
     private function drawNote(dc as Graphics.Dc, a as Lang.String, b as Lang.String) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
         text(dc, w / 2, h * 45 / 100, fit(dc, a, w * 80 / 100), a, Graphics.COLOR_WHITE);
-        text(dc, w / 2, h * 58 / 100, Graphics.FONT_XTINY, b, GREY);
+        text(dc, w / 2, h * 58 / 100, fonts[0], b, GREY);
     }
 
     private function drawPair(dc as Graphics.Dc) as Void {
         var w = dc.getWidth();
         var h = dc.getHeight();
-        text(dc, w / 2, h * 20 / 100, Graphics.FONT_SMALL, "Uhr verbinden", Graphics.COLOR_WHITE);
-        text(dc, w / 2, h * 33 / 100, Graphics.FONT_XTINY, "In der Webapp unter", GREY);
-        text(dc, w / 2, h * 42 / 100, Graphics.FONT_XTINY, "Einstellungen eingeben:", GREY);
-        text(dc, w / 2, h * 57 / 100, Graphics.FONT_LARGE, _model.id.substring(0, 4) + " " + _model.id.substring(4, 8), RED);
-        text(dc, w / 2, h * 73 / 100, Graphics.FONT_XTINY, _model.loading ? "Prüfe" : "Dann START drücken", Graphics.COLOR_WHITE);
+        text(dc, w / 2, h * 20 / 100, fonts[2], "Uhr verbinden", Graphics.COLOR_WHITE);
+        text(dc, w / 2, h * 33 / 100, fonts[0], "In der Webapp unter", GREY);
+        text(dc, w / 2, h * 42 / 100, fonts[0], "Einstellungen eingeben:", GREY);
+        text(dc, w / 2, h * 57 / 100, fonts[4], _model.id.substring(0, 4) + " " + _model.id.substring(4, 8), RED);
+        text(dc, w / 2, h * 73 / 100, fonts[0], _model.loading ? "Prüfe" : "Dann START drücken", Graphics.COLOR_WHITE);
         if (_model.error != null) {
-            text(dc, w / 2, h * 84 / 100, Graphics.FONT_XTINY, _model.error as Lang.String, AMBER);
+            text(dc, w / 2, h * 84 / 100, fonts[0], _model.error as Lang.String, AMBER);
         }
     }
 }

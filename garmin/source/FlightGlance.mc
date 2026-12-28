@@ -6,6 +6,8 @@ import Toybox.WatchUi;
 // Schnellansicht: nächster oder laufender Flug aus dem letzten Stand
 (:glance)
 class FlightGlance extends WatchUi.GlanceView {
+    var font as Graphics.FontType = Graphics.FONT_GLANCE;
+
     function initialize() {
         GlanceView.initialize();
     }
@@ -36,9 +38,9 @@ class FlightGlance extends WatchUi.GlanceView {
         var h = dc.getHeight();
         var j = Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER;
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(0, h * 30 / 100, Graphics.FONT_GLANCE, top, j);
+        dc.drawText(0, h * 30 / 100, font, top, j);
         dc.setColor(c, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(0, h * 70 / 100, Graphics.FONT_GLANCE, bottom, j);
+        dc.drawText(0, h * 70 / 100, font, bottom, j);
     }
 
     // Erster noch nicht gelandeter Flug, sonst der letzte

@@ -1,12 +1,15 @@
+import Toybox.Application;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Test;
+import Toybox.WatchUi;
 
 // Zeichnet alle Seiten mit Beispieldaten, damit Abstürze schon beim Bauen auffallen
 (:test)
 function drawsAllPages(logger as Test.Logger) as Lang.Boolean {
     var m = new Model();
     var v = new FlightView(m);
+    v.fonts = [loadFont(Rez.Fonts.T0), loadFont(Rez.Fonts.T1), loadFont(Rez.Fonts.T2), loadFont(Rez.Fonts.T3), loadFont(Rez.Fonts.T4), loadFont(Rez.Fonts.T5)] as Lang.Array<Graphics.FontType>;
     var ref = Graphics.createBufferedBitmap({ :width => 416, :height => 416 });
     var dc = (ref.get() as Graphics.BufferedBitmap).getDc();
     m.data = null;
@@ -26,5 +29,30 @@ function drawsAllPages(logger as Test.Logger) as Lang.Boolean {
     v.draw(dc);
     v.page = 1;
     v.draw(dc);
+    var g = new FlightGlance();
+    g.font = loadFont(Rez.Fonts.T0);
+    Application.Storage.setValue("d", { "f" => [f, a] });
+    g.onUpdate(dc);
+    Application.Storage.setValue("d", { "f" => [] });
+    g.onUpdate(dc);
+    Application.Storage.deleteValue("d");
+    g.onUpdate(dc);
+    logger.debug("Uhr-Code " + m.id);
     return m.id.length() == 8;
+}
+
+(:test)
+function turnsPages(logger as Test.Logger) as Lang.Boolean {
+    var m = new Model();
+    var v = new FlightView(m);
+    m.data = { "f" => [{}, {}], "l" => [] };
+    v.turn(-1);
+    var last = v.page;
+    v.turn(1);
+    return last == 2 && v.page == 0 && m.pages() == 3;
+}
+
+(:debug)
+function loadFont(id as Lang.ResourceId) as Graphics.FontType {
+    return WatchUi.loadResource(id) as Graphics.FontType;
 }

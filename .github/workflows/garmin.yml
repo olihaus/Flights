@@ -32,7 +32,7 @@ jobs:
           openssl pkcs8 -topk8 -inform PEM -outform DER -in "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/key.der" -nocrypt
           mkdir -p out
           monkeyc -f garmin/monkey.jungle -d d2mach1 -o out/ChairFluege.prg -y "$RUNNER_TEMP/key.der" -r -w
-          monkeyc -f garmin/monkey.jungle -d d2mach1 -o "$RUNNER_TEMP/test.prg" -y "$RUNNER_TEMP/key.der" -t
+          monkeyc -f garmin/test.jungle -d d2mach1 -o "$RUNNER_TEMP/test.prg" -y "$RUNNER_TEMP/key.der" -t
           ls -l out
       - uses: actions/upload-artifact@v4
         with: { name: ChairFluege-D2-Mach-1, path: out/ChairFluege.prg, if-no-files-found: error }
