@@ -52,9 +52,32 @@ main{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,
 #view{display:flex;border-bottom:1px solid var(--line)}
 #view button{flex:1;border:0;border-radius:0;border-bottom:3px solid transparent;color:var(--dim)}
 #view button[aria-pressed=true]{color:var(--w);font-weight:700;border-bottom-color:var(--blue)}
+#view button{padding:0 .3rem;white-space:nowrap}
 #view span{margin-left:.45rem;font-weight:400}
 #view button:focus-visible{outline-offset:-3px}
 .sum{padding:.7rem 1.2rem;border-bottom:1px solid var(--line);color:var(--dim)}
+#next .feed,.city .feed{display:block;font-size:.88rem;line-height:1.4;margin-top:.15rem;white-space:normal}
+.city .feed.a,#next .feed.a{color:var(--a);font-weight:700}.city .feed.g{color:var(--g)}.city .feed.c{color:var(--c)}
+/* Tagesplan */
+.day{padding:.6rem 1.2rem .8rem}
+.ax{position:relative;height:1.3rem;font-size:.78rem;color:var(--dim);font-variant-numeric:tabular-nums}
+.ax span{position:absolute;transform:translateX(-50%)}
+.ln p{font-size:.85rem;color:var(--dim);padding:.45rem 0 .2rem;min-height:.6rem}.ln b{color:var(--w)}
+.tr{position:relative;height:2.6rem;background:var(--head);border-radius:4px}
+.gl,.now{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.now{width:2px;margin-left:-1px;background:var(--w);z-index:2;pointer-events:none}
+.fb{position:absolute;top:.3rem;bottom:.3rem;min-height:0;min-width:0;padding:0;border:1.5px solid var(--bar);border-radius:4px;background:var(--panel);color:var(--w);font-size:.78rem;overflow:hidden;--bar:var(--c)}
+.fb:after{content:"";position:absolute;inset:-.4rem 0}
+.fb.done{--bar:var(--dim);background:var(--line)}
+.fb.air,.fb.taxi{background:var(--c);color:var(--bg);font-weight:700}
+.fb.late{--bar:var(--a);border-width:2.5px}
+.fb.mine{box-shadow:inset 0 -4px var(--own)}
+.fb.x{border-style:dashed;text-decoration:line-through;color:var(--dim)}
+.fb.on{outline:2px solid var(--w);outline-offset:1px;z-index:1}
+.gap{position:absolute;top:50%;height:6px;margin-top:-3px;background:var(--a);z-index:1;pointer-events:none}
+.key{display:flex;flex-wrap:wrap;gap:.3rem 1rem;font-size:.8rem;color:var(--dim);padding-top:.9rem}
+.key span:before{content:"";display:inline-block;width:.9rem;height:.65rem;margin-right:.35rem;border:1.5px solid var(--c);border-radius:2px}
+.key .k1:before{background:var(--line);border-color:var(--dim)}.key .k2:before{background:var(--c)}.key .k4:before{border:2.5px solid var(--a)}
 .blk{font-variant-numeric:tabular-nums}.ph{display:none}
 .t{font-variant-numeric:tabular-nums;font-size:1.15rem;line-height:1.25}
 .t small{display:block;font-size:.88rem}
@@ -150,7 +173,7 @@ dialog div{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem}
  .row.hist .st{display:none}
  .hist .ph{display:inline;margin-left:.6rem;font-weight:700}
  .city .blk{white-space:normal}
- .sum{padding-inline:1rem}
+ .sum,.day{padding-inline:1rem}
  .grp{padding-inline:1rem}
  .st{font-size:.9rem}
  nav{display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border-top:1px solid var(--line)}

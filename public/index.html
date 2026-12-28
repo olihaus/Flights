@@ -24,7 +24,7 @@
   <section id="mapwrap" aria-label="Live-Karte"><div id="map"></div><p id="mapnote" hidden></p><button id="fit" hidden>Alle zeigen</button></section>
   <section id="board" aria-label="Flugtafel">
     <p id="next" hidden></p>
-    <div id="view" role="group" aria-label="Flüge auswählen"><button data-v="now" aria-pressed="true">Aktuell</button><button data-v="past" aria-pressed="false">Heute geflogen<span id="pastn"></span></button></div>
+    <div id="view" role="group" aria-label="Flüge auswählen"><button data-v="now" aria-pressed="true">Aktuell</button><button data-v="past" aria-pressed="false">Heute geflogen<span id="pastn"></span></button><button data-v="day" aria-pressed="false">Tagesplan</button></div>
     <div id="rows"></div>
   </section>
   <section id="fleet" aria-label="Flotte"></section>
@@ -46,6 +46,8 @@
   </fieldset>
   <fieldset><legend>Anzeige</legend>
     <label><input id="tz" type="checkbox"> Zeiten in UTC statt Lokalzeit</label>
+    <label><input id="feedon" type="checkbox"> Zubringer beim nächsten Flug zeigen</label>
+    <label><input id="dayon" type="checkbox"> Tagesplan pro Flugzeug zeigen</label>
     <button type="button" id="full">Vollbild ein oder aus</button>
   </fieldset>
   <p class="info">Alle Zeiten sind Blockzeiten. ≈ bedeutet: aus ADS-B geschätzt. ↗ ist der Start, ↘ die Landung. <span id="cost"></span> Daten: <a href="https://adsb.fi" rel="noopener" target="_blank">adsb.fi</a>, <a href="https://aerodatabox.com" rel="noopener" target="_blank">AeroDataBox</a>, FlightAware, Natural Earth. Privates Projekt, nicht für den Flugbetrieb.</p>

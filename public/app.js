@@ -147,25 +147,69 @@ function tick() {
 }
 
 /* ---------- Tafel, Flotte, Statistik ---------- */
-let lastRows = '', lastFleet = '', past = false;
+let lastRows = '', lastFleet = '', view = 'now', picked = null, feedOn = mem.get('feed') !== '0', dayOn = mem.get('day') !== '0';
 const shortDay = t => new Intl.DateTimeFormat('de-CH', { timeZone: 'Europe/Zurich', weekday: 'short', day: 'numeric', month: 'numeric' }).format(t);
+// Zubringer: woher kommt das Flugzeug, und reicht die Zeit am Boden?
+const TURN = 35 * MIN; // Annahme für eine kurze Bodenzeit
+const endOf = f => f.bi ?? f.on ?? Math.max(f.eta ?? f.sta ?? f.std + 2 * H, f.off || f.noplan ? Date.now() : 0);
+function feeder(f) {
+  const n = Date.now();
+  if (!feedOn || f.bo || f.off || f.cancelled || f.std - n > 14 * H || f.std < n - 6 * H) return null;
+  if (!f.reg) return { c: 'd', t: 'Flugzeug noch nicht zugeteilt' };
+  const p = (rawPlan?.flights || []).filter(x => x.reg === f.reg && !x.cancelled && x.std < f.std && f.std - x.std < 24 * H).pop();
+  if (!p) return { c: 'd', t: `${f.reg}, kein Zubringerflug bekannt` };
+  const s = state(p), at = endOf(p), here = p.to?.code === f.from?.code, dep = f.etd ?? f.std, gnd = dep - at, need = Math.min(TURN, Math.max(0, f.std - (p.sta ?? 0)));
+  const time = (p.biE || !p.bi ? '≈' : '') + fmt(at);
+  if (!here) return { c: 'd', t: `${f.reg} ${s.k === 'done' ? 'zuletzt in' : 'fliegt zuerst nach'} ${city(p.to)}` };
+  if (s.k === 'done') return p.lost && !p.on ? { c: 'd', t: `${f.reg} kam aus ${city(p.from)}, Ankunft unbekannt` } : { c: 'g', t: `${f.reg} ist da, Ankunft ${time} aus ${city(p.from)}` };
+  const tight = gnd < need, way = s.k === 'air' || s.k === 'taxi' ? 'ist unterwegs' : 'kommt noch';
+  return { c: tight ? 'a' : 'c', tight, t: `${f.reg} ${way} aus ${city(p.from)}, an ${time}` + (tight ? `. Abflug wohl nicht vor ${fmt(at + need)}` : `, ${gnd >= 2 * H ? dur(gnd / MIN) + ' h' : Math.round(gnd / MIN) + ' min'} am Boden`) };
+}
+const feedHtml = q => q ? `<small class="feed ${q.c}">${esc(q.t)}</small>` : '';
+
+// Tagesplan: eine Zeile pro Flugzeug, Balken von Off-Block bis On-Block
+function dayHtml() {
+  const n = Date.now(), t = day(n), fl = (plan?.flights || []).filter(f => day(f.std) === t || day(f.bi ?? f.on ?? 0) === t);
+  if (!fl.length) return `<div class="empty">${plan ? 'Heute sind keine Flüge gemeldet.' : 'Flugplan wird geladen.'}</div>`;
+  const span = f => { const a = f.bo ?? f.off ?? f.etd ?? f.std; return [a, Math.max(a + 20 * MIN, f.lost && !f.on ? a + 2 * H : endOf(f))]; };
+  let lo = Math.min(...fl.map(f => span(f)[0])), hi = Math.max(...fl.map(f => span(f)[1]));
+  lo = Math.floor(lo / H) * H; hi = Math.max(Math.ceil(hi / H) * H, lo + 8 * H);
+  const pc = v => ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo) * 100).toFixed(2) + '%', step = hi - lo > 12 * H ? 3 : 2, ticks = [];
+  for (let v = lo; v <= hi; v += H) { const h = +fmt(v).slice(0, 2); if (h % step === 0) ticks.push([v, h]); }
+  const grid = ticks.map(([v]) => `<i class="gl" style="left:${pc(v)}"></i>`).join('') + (n > lo && n < hi ? `<i class="now" style="left:${pc(n)}"></i>` : '');
+  const regs = FLEET.filter(x => !onlyOn() || fl.some(f => f.reg === x.reg)).map(x => [x.reg, x.type, fl.filter(f => f.reg === x.reg)]), open = fl.filter(f => !FLEET.some(x => x.reg === f.reg));
+  // Flüge ohne Flugzeug auf so viele Zeilen verteilen, dass sich nichts überdeckt
+  const lanes = []; for (const f of open) { const l = lanes.find(q => span(q[q.length - 1])[1] <= span(f)[0]); l ? l.push(f) : lanes.push([f]); }
+  lanes.forEach((l, i) => regs.push([i ? '' : 'Flugzeug offen', '', l]));
+  const bar = f => {
+    const [a, b] = span(f), s = state(f), late = Math.max(s.dDep || 0, s.dArr || 0) > 15 && !f.noplan;
+    return `<button class="fb ${s.k}${f.mine ? ' mine' : ''}${late ? ' late' : ''}${picked === f.id ? ' on' : ''}" data-f="${esc(f.id)}" style="left:${pc(a)};width:calc(${pc(b)} - ${pc(a)})" aria-label="${esc(`${f.iata || f.icao} ${city(f.from)} nach ${city(f.to)}, ${fmt(a)} bis ${fmt(b)}, ${s.t}${late ? ', verspätet' : ''}`)}"><span>${esc(f.to?.code || '?')}</span></button>`;
+  };
+  const gaps = l => l.slice(1).map((f, i) => { const a = span(l[i])[1], b = span(f)[0]; return !f.bo && !f.off && !f.cancelled && !l[i].cancelled && b - a < TURN ? `<i class="gap" style="left:calc(${pc(Math.min(a, b))} - 2px);width:calc(${pc(Math.max(a, b))} - ${pc(Math.min(a, b))} + 4px)"></i>` : ''; }).join('');
+  const lines = regs.map(([reg, type, l]) => `<div class="ln"><p>${reg ? `<b>${esc(reg)}</b> ${esc(type)}` : ''}${l.length ? '' : ' <span>heute kein Flug</span>'}</p><div class="tr">${grid}${l.map(bar).join('')}${gaps(l)}</div></div>`).join('');
+  const f = fl.find(x => x.id === picked);
+  return `<div class="day"><div class="ax" aria-hidden="true">${ticks.map(([v, h]) => `<span style="left:${pc(v)}">${h}</span>`).join('')}</div>${lines}<p class="key"><span class="k1">Geflogen</span><span class="k2">In der Luft</span><span class="k3">Geplant</span><span class="k4">Verspätet oder eng</span></p></div>${f ? rowHtml(f, state(f), true) : '<p class="sum">Tippe auf einen Flug für die Details.</p>'}`;
+}
 function rowHtml(f, s, hist) {
   const dep = f.bo ?? (f.noplan ? f.off : f.etd), arr = f.bi ?? (f.noplan ? f.on : f.eta);
   // Gross die Planzeit, darunter die effektive oder erwartete Zeit, falls sie abweicht
   const tm = (p, e, act, mark, late) => `<span class="t">${fmt(p) || '–'}${e && (mark || Math.abs(e - p) >= MIN) ? `<small class="${late > 15 ? 'a' : act ? 'g' : 'c'}">${mark || ''}${fmt(e)}</small>` : ''}</span>`;
   // Im Tagesverlauf zusätzlich die Blockzeit; am Telefon steht dort auch der Zustand
-  const blk = hist ? `<small class="blk">${f.bo && f.bi > f.bo ? `Block ${f.boE || f.biE ? '≈' : ''}${dur((f.bi - f.bo) / MIN)}` : s.k === 'x' ? '' : 'Blockzeit unbekannt'}<span class="ph ${s.c}">${s.t}${s.s ? ' ' + s.s : ''}</span></small>` : '';
-  return `<div class="row ${hist ? 'hist ' : ''}${f.mine ? 'mine ' : ''}${s.k}">${tm(f.noplan ? null : f.std, dep, f.bo || f.off, f.bo ? (f.boE ? '≈' : '') : f.noplan && f.off ? '↗' : '', s.dDep)}<span class="city">${esc(f.from ? city(f.from) : 'Unbekannt')} <i>nach</i> <strong>${esc(f.to ? city(f.to) : 'unbekannt')}</strong><small><b>${esc(f.iata || f.icao)}</b>${f.reg ? ' · ' + esc(f.reg) : ''}${f.mine ? ` · <span class="duty">${esc(words().flight)}</span>` : ''}</small>${blk}</span>${tm(f.sta, arr, f.bi || f.on, f.bi ? (f.biE ? '≈' : '') : f.noplan && f.on ? '↘' : '', s.dArr)}<span class="st ${s.c}">${s.t}${s.s ? `<small>${s.s}</small>` : ''}</span>${s.p != null ? `<i class="bar" style="width:${Math.min(100, Math.max(2, s.p * 100)).toFixed(1)}%"></i>` : ''}</div>`;
+  const blk = hist ? `<small class="blk">${f.bo && f.bi > f.bo ? `Block ${f.boE || f.biE ? '≈' : ''}${dur((f.bi - f.bo) / MIN)}` : s.k === 'x' ? '' : s.k !== 'done' && f.sta ? `Block geplant ${dur((f.sta - f.std) / MIN)}` : 'Blockzeit unbekannt'}<span class="ph ${s.c}">${s.t}${s.s ? ' ' + s.s : ''}</span></small>` : '';
+  const q = !hist && s.k === 'plan' ? feeder(f) : null, extra = q && (q.tight || (f.mine && onlyOn())) ? feedHtml(q) : '';
+  return `<div class="row ${hist ? 'hist ' : ''}${f.mine ? 'mine ' : ''}${s.k}">${tm(f.noplan ? null : f.std, dep, f.bo || f.off, f.bo ? (f.boE ? '≈' : '') : f.noplan && f.off ? '↗' : '', s.dDep)}<span class="city">${esc(f.from ? city(f.from) : 'Unbekannt')} <i>nach</i> <strong>${esc(f.to ? city(f.to) : 'unbekannt')}</strong><small><b>${esc(f.iata || f.icao)}</b>${f.reg ? ' · ' + esc(f.reg) : ''}${f.mine ? ` · <span class="duty">${esc(words().flight)}</span>` : ''}</small>${blk}${extra}</span>${tm(f.sta, arr, f.bi || f.on, f.bi ? (f.biE ? '≈' : '') : f.noplan && f.on ? '↘' : '', s.dArr)}<span class="st ${s.c}">${s.t}${s.s ? `<small>${s.s}</small>` : ''}</span>${s.p != null ? `<i class="bar" style="width:${Math.min(100, Math.max(2, s.p * 100)).toFixed(1)}%"></i>` : ''}</div>`;
 }
 function drawBoard() {
   const n = Date.now(), today = day(n), all = plan?.flights || [];
   const list = all.filter(f => day(f.std) === today || day(f.bi ?? f.on ?? 0) === today || ((f.off || f.noplan) && !f.on && !f.lost && n - f.std < 9 * H) || (f.std > n && (onlyOn() || f.std < n + 5 * H))).sort((a, b) => a.std - b.std);
   const air = [], next = [], done = []; let html = '';
   for (const f of list) { const s = state(f), old = n > (f.sta ?? f.std) + 4 * H; (s.k === 'air' || s.k === 'taxi' ? air : s.k === 'done' || (s.k === 'x' && f.std < n - H) || (s.k === 'plan' && old) ? done : next).push([f, s]); }
-  const rows = l => l.map(x => rowHtml(x[0], x[1], past)).join(''), head = (t, c) => `<h2 class="grp">${t}<span>${c}</span></h2>`;
+  const rows = l => l.map(x => rowHtml(x[0], x[1], view === 'past')).join(''), head = (t, c) => `<h2 class="grp">${t}<span>${c}</span></h2>`;
   const cols = '<div class="cols" aria-hidden="true"><span>Ab</span><span></span><span>An</span><span></span></div>';
   $('#pastn').textContent = done.length || '';
-  if (past) {
+  $('#view [data-v=day]').hidden = !dayOn;
+  if (view === 'day') html = dayHtml();
+  else if (view === 'past') {
     const bl = done.filter(([f]) => f.bo && f.bi > f.bo), sum = bl.reduce((t, [f]) => t + f.bi - f.bo, 0) / MIN;
     html = done.length ? cols + (bl.length ? `<p class="sum">Block total ${bl.some(([f]) => f.boE || f.biE) ? '≈' : ''}${dur(sum)}${bl.length < done.length ? ` (${bl.length} von ${done.length} Flügen)` : ''}</p>` : '') + rows(done.reverse())
       : `<div class="empty">${plan ? 'Heute ist noch kein Flug abgeschlossen.' : 'Flugplan wird geladen.'}</div>`;
@@ -181,11 +225,11 @@ function drawBoard() {
     }
     if (!air.length && !next.length) html = '<div class="empty">Heute sind keine weiteren Flüge gemeldet.</div>';
   }
-  if (!past && plan && !plan.configured && !onlyOn()) html += '<div class="empty">Planzeiten aller Flüge folgen, sobald ein Flugplan-Key eingetragen ist.</div>';
+  if (view === 'now' && plan && !plan.configured && !onlyOn()) html += '<div class="empty">Planzeiten aller Flüge folgen, sobald ein Flugplan-Key eingetragen ist.</div>';
   if (html !== lastRows) $('#rows').innerHTML = lastRows = html;
   const nx = all.concat(plan ? [] : roster.map(q => ({ mine: true, std: q.std, iata: q.no, to: { code: q.to } }))).find(f => f.mine && !f.cancelled && !f.on && !f.off && !f.bo && f.std > n - H);
   $('#next').hidden = !nx || onlyOn();
-  if (nx) $('#next').innerHTML = `<div><span>${esc(words().next)}</span><strong>${day(nx.std) === today ? 'Heute' : shortDay(nx.std)} ${fmt(nx.etd ?? nx.std)}</strong> ${esc(nx.iata)} nach ${esc(city(nx.to))}</div>${window.airbus({ type: FLEET.find(x => x.reg === nx.reg)?.type, id: 'next' })}`;
+  if (nx) $('#next').innerHTML = `<div><span>${esc(words().next)}</span><strong>${day(nx.std) === today ? 'Heute' : shortDay(nx.std)} ${fmt(nx.etd ?? nx.std)}</strong> ${esc(nx.iata)} nach ${esc(city(nx.to))}${feedHtml(feeder(nx))}</div>${window.airbus({ type: FLEET.find(x => x.reg === nx.reg)?.type, id: 'next' })}`;
 }
 function drawFleet() {
   const n = Date.now(), el = $('#fleet'); let html; el.style.setProperty('--n', Math.max(1, fleet().length));
@@ -279,7 +323,7 @@ document.addEventListener('pointerdown', () => { const w = idle(); touched = Dat
 /* ---------- Bedienung ---------- */
 function refreshAll() { applyDuty(); atLive = atPlan = 0; loadLive(); loadPlan(); }
 const DUTY = { setup: 'In Netlify fehlen ROSTER_ICS_URL oder ROSTER_CODE (mindestens 8 Zeichen).', code: 'Der Code stimmt nicht. Bitte nochmals eingeben.', calendar: 'Der Kalender ist gerade nicht erreichbar. Angezeigt wird der letzte bekannte Stand.' };
-$('#set').onclick = () => { $('#dutymsg').textContent = dutyErr ? DUTY[dutyErr] : dutyCode ? (who.guest ? `Verbunden als Gast${who.name ? ' von ' + who.name : ''}.` : 'Dein Dienstplan ist verbunden.') : 'Mit deinem Code oder einem Gäste-Code werden die Flüge aus dem Dienstplan hervorgehoben.'; $('#tz').checked = utc; $('#watchset').hidden = !dutyCode; $('#dutycode').value = ''; $('#dutycode').placeholder = dutyCode ? 'Code gespeichert' : 'Code'; $('#dutyonly').checked = only; $('#dutyoff').hidden = !dutyCode; $('#dutybox').returnValue = ''; $('#dutybox').showModal(); };
+$('#set').onclick = () => { $('#dutymsg').textContent = dutyErr ? DUTY[dutyErr] : dutyCode ? (who.guest ? `Verbunden als Gast${who.name ? ' von ' + who.name : ''}.` : 'Dein Dienstplan ist verbunden.') : 'Mit deinem Code oder einem Gäste-Code werden die Flüge aus dem Dienstplan hervorgehoben.'; $('#tz').checked = utc; $('#feedon').checked = feedOn; $('#dayon').checked = dayOn; $('#watchset').hidden = !dutyCode; $('#dutycode').value = ''; $('#dutycode').placeholder = dutyCode ? 'Code gespeichert' : 'Code'; $('#dutyonly').checked = only; $('#dutyoff').hidden = !dutyCode; $('#dutybox').returnValue = ''; $('#dutybox').showModal(); };
 $('#dutycode').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#dutyok').click(); } };
 $('#dutybox').onclose = async () => {
   const v = $('#dutybox').returnValue, c = $('#dutycode').value.trim();
@@ -303,7 +347,11 @@ $('#watchoff').onclick = () => pairWatch('DELETE', '');
 $('#watchid').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#watchok').click(); } };
 $('#tz').onchange = () => { utc = $('#tz').checked; mem.set('utc', utc ? '1' : '0'); clock(); drawAll(); };
 $('#fit').onclick = () => setFollow(true);
-$('#view').onclick = e => { const b = e.target.closest('button'); if (!b) return; past = b.dataset.v === 'past'; document.querySelectorAll('#view button').forEach(x => x.setAttribute('aria-pressed', x === b)); drawBoard(); $('#rows').scrollTop = 0; };
+function setView(v) { view = v; document.querySelectorAll('#view button').forEach(x => x.setAttribute('aria-pressed', x.dataset.v === v)); drawBoard(); $('#rows').scrollTop = 0; }
+$('#view').onclick = e => { const b = e.target.closest('button'); if (!b) return; setView(b.dataset.v); };
+$('#rows').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; const id = b.dataset.f; picked = picked === id ? null : id; drawBoard(); $(`[data-f="${CSS.escape(id)}"]`)?.focus({ preventScroll: true }); if (picked) $('#rows .row')?.scrollIntoView({ block: 'nearest' }); };
+$('#feedon').onchange = () => { feedOn = $('#feedon').checked; mem.set('feed', feedOn ? '1' : '0'); drawBoard(); };
+$('#dayon').onchange = () => { dayOn = $('#dayon').checked; mem.set('day', dayOn ? '1' : '0'); setView(!dayOn && view === 'day' ? 'now' : view); };
 const go = t => { document.body.dataset.tab = t; document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', b.dataset.go === t ? 'page' : 'false')); map.invalidateSize({ pan: false }); fit(); tick(); };
 document.querySelectorAll('nav button').forEach(b => { b.onclick = () => { go(b.dataset.go); scrollTo(0, 0); }; });
 $('#full').onclick = () => { const d = document, e = d.documentElement; d.fullscreenElement || d.webkitFullscreenElement ? (d.exitFullscreen || d.webkitExitFullscreen).call(d) : (e.requestFullscreen || e.webkitRequestFullscreen)?.call(e); };
