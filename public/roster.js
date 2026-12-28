@@ -1,5 +1,5 @@
 // Eigene Flüge (Dienstplan) mit der Flugtafel zusammenführen
-window.mergeRoster = (flights, roster) => {
+globalThis.mergeRoster = (flights, roster) => {
   const H = 36e5, M = 6e4, num = s => /(\d+)[A-Z]?$/.exec(s || '')?.[1], used = new Set();
   const out = flights.map(f => ({ ...f }));
   for (const r of roster) {

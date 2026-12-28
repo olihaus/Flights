@@ -38,6 +38,11 @@
     <label><input id="dutyonly" type="checkbox"> Nur Flüge aus dem Dienstplan anzeigen und tracken</label>
     <button value="off" id="dutyoff" formnovalidate>Dienstplan entfernen</button>
   </fieldset>
+  <fieldset id="watchset" hidden><legend>Garmin-Uhr</legend>
+    <p id="watchmsg">Gib die 8 Zeichen ein, die auf der Uhr stehen.</p>
+    <div class="pair"><input id="watchid" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="Uhr-Code" aria-label="Uhr-Code"><button type="button" id="watchok">Verbinden</button></div>
+    <button type="button" id="watchoff">Alle Uhren trennen</button>
+  </fieldset>
   <fieldset><legend>Anzeige</legend>
     <label><input id="tz" type="checkbox"> Zeiten in UTC statt Lokalzeit</label>
     <button type="button" id="full">Vollbild ein oder aus</button>

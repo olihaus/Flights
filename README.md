@@ -26,6 +26,14 @@ Quelle ist der iPhone-Kalender, in den die AIMS-eCrew-App den Dienstplan schreib
 Der Kalenderlink ist ohne Passwort lesbar: nur in Netlify eintragen, nie ins Repo. Zum Widerrufen «Öffentlicher Kalender» wieder ausschalten.
 Übernommen werden nur Flüge. Standby, SIM, Kurse und verfügbare Tage bleiben weg.
 
+## Garmin-Uhr (D2 Mach 1)
+Quellcode in `garmin/`. GitHub baut die App selbst (Actions, «Garmin-App bauen»), Ergebnis ist `ChairFluege.prg` unter «Artifacts».
+1. In `garmin/server.txt` steht die Adresse der Webapp.
+2. Uhr per USB an den Computer, `ChairFluege.prg` in den Ordner `GARMIN/Apps` kopieren, Uhr trennen.
+3. App auf der Uhr öffnen, angezeigten Code in der Webapp unter Einstellungen, Garmin-Uhr eingeben, auf der Uhr START drücken.
+
+Abfrage: beim Öffnen, offen alle 5 Minuten, im Hintergrund alle 30 Minuten. Ein geänderter Code sperrt alle Uhren, die damit verbunden wurden.
+
 ## Kosten
 FlightAware verrechnet 0.005 USD pro Abfrageseite. Die Anzeige verteilt die Abfragen über den Tag und stoppt an der Monatsgrenze.
 Der Zähler erfasst nur Abfragen dieser App. Die Preise können ändern, Konstante `PRICE` in `netlify/lib/plan.mjs`.

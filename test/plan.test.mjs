@@ -121,14 +121,14 @@ import { readFileSync } from 'node:fs';
 const ev = (sum, start, loc, desc) => `BEGIN:VEVENT\r\nSUMMARY:${sum}\r\n${start}\r\nDTEND;TZID=Europe/Zurich:20260712T235900\r\nLOCATION:${loc}\r\nDESCRIPTION:${desc}\\n\\n--- Created by the \r\n AIMS eCrew app ---\r\nEND:VEVENT\r\n`;
 const ICS = 'BEGIN:VCALENDAR\r\n' + ev('901  ZRH-PRN', 'DTSTART;TZID=Europe/Zurich:20260710T090000', '(0800Z-1005Z) ZRH', 'AC type: 320 · Tail: HB-JOK') + ev('XX9777  PRN-STR', 'DTSTART:20260710T110000Z', '(1100Z-1300Z) PRN', 'Tail: HB-JOK')
   + ev('903  PRN-ZRH', 'DTSTART;TZID=Europe/Zurich:20260710T234500', '(2145Z-0005Z) PRN', 'x') + ev('SBY1 ZRH-ZRH', 'DTSTART:20260711T040000Z', '(0400Z-1300Z) ZRH', 'x') + ev('SIM  ZRH-ZRH', 'DTSTART:20260711T040000Z', '(0400Z-1300Z) ZRH', 'x') + 'BEGIN:VEVENT\r\nSUMMARY:123 ABC-DEF Paket\r\nDTSTART:20260711T040000Z\r\nEND:VEVENT\r\n';
-globalThis.window ||= {}; (0, eval)(readFileSync(new URL('../public/roster.js', import.meta.url), 'utf8'));
+await import("../public/roster.js");
 test('Dienstplan: nur Flüge, STD statt Reporting', () => {
   const r = parseRoster(ICS, T); assert.deepEqual(r.map(x => x.no), ['901', 'XX9777', '903']);
   assert.equal(z(r[0].std), '2026-07-10T08:00:00.000Z'); assert.equal(z(r[0].sta), '2026-07-10T10:05:00.000Z'); assert.equal(r[0].reg, 'HB-JOK'); assert.equal(z(r[2].sta), '2026-07-11T00:05:00.000Z');
 });
 test('Dienstplan: Zuordnung', () => {
   const r = parseRoster(ICS, T), mk = (id, iata, a, b, std, x) => ({ id, iata, from: { code: a }, to: { code: b }, std, reg: 'HB-JOS', ...x });
-  const m = window.mergeRoster([mk('a', 'CS901', 'ZRH', 'PRN', T), mk('gestern', 'CS901', 'ZRH', 'PRN', T - 24 * H), mk('b', 'CS905', 'ZRH', 'PRN', T + 1e6), { id: 'c', noplan: true, iata: 'ENT77X', reg: 'HB-JOK', from: { code: 'PRN' }, to: null, std: T + 3.5 * H, off: T + 3.5 * H, on: null, bo: null, bi: null }], r);
+  const m = globalThis.mergeRoster([mk('a', 'CS901', 'ZRH', 'PRN', T), mk('gestern', 'CS901', 'ZRH', 'PRN', T - 24 * H), mk('b', 'CS905', 'ZRH', 'PRN', T + 1e6), { id: 'c', noplan: true, iata: 'ENT77X', reg: 'HB-JOK', from: { code: 'PRN' }, to: null, std: T + 3.5 * H, off: T + 3.5 * H, on: null, bo: null, bi: null }], r);
   assert.deepEqual(m.filter(f => f.mine).map(f => f.iata), ['CS901', 'XX9777', 'CS903']); assert.equal(m.length, 5);
   const c = m.find(f => f.id === 'c'); assert.equal(Math.round((c.bo - c.std) / M), 20);
 });
@@ -156,4 +156,30 @@ test('Nur meine Flüge: Zeitfenster', () => {
   const f = [{ no: '901', from: 'ZRH', to: 'PRN', std: T, sta: T + 2 * H, reg: 'HB-JOK' }], a = (h, mv) => activeDuty(f, mv, T + h * H).length;
   assert.deepEqual([a(-1), a(-.5), a(3), a(7)], [0, 1, 1, 0]);
   assert.equal(a(3, [{ reg: 'HB-JOK', on: T + 2 * H, to: 'PRN' }]), 0); assert.equal(a(1, [{ reg: 'HB-JOK', on: T - H, to: 'ZRH' }]), 1);
+});
+
+test('Garmin: Zusammenfassung', async () => {
+  const { summary, cleanId } = await import('../netlify/lib/watch.mjs');
+  const r = parseRoster(ICS, T), live = { 'HB-JOK': { reg: 'HB-JOK', lat: 45, lon: 15, alt: 35000, gs: 440, cs: 'CSW901', ground: false, t: T + H } };
+  const s = summary({ flights: [{ id: 'm', noplan: true, icao: 'CSW901', iata: 'CS901', reg: 'HB-JOK', from: { code: 'ZRH' }, to: { code: 'PRN' }, std: T + 30 * M, off: T + 30 * M, on: null, bo: T + 20 * M, bi: null, boE: true }], roster: r, live, now: T + H, owner: true, name: 'Max' });
+  assert.deepEqual([s.f.length, s.f[0].n, s.f[0].s, s.f[0].dd, s.f[0].c, s.f[0].de, s.l.length, s.l[0].f, s.l[0].m], [3, 'CS901', 'In der Luft', 20, 3, 1, 1, 'FL350', 1]);
+  assert(s.f[0].p > 40 && s.f[0].p < 70); assert.equal(s.f[1].s, 'Geplant'); assert.equal(s.f[0].z, 'Pristina'); assert(JSON.stringify(s).length < 3000);
+  assert.equal(cleanId('abcd-2345'), 'ABCD2345'); assert.equal(cleanId('ABCD0345'), null);
+});
+test('Garmin: verbinden, abrufen, sperren', async () => {
+  const { BlobsServer } = await import('@netlify/blobs/server'), { mkdtempSync } = await import('node:fs'), f0 = globalThis.fetch;
+  const srv = new BlobsServer({ directory: mkdtempSync('/tmp/bl'), token: 'x', port: 0 }), { port } = await srv.start(), b = `http://localhost:${port}`;
+  process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({ edgeURL: b, uncachedEdgeURL: b, token: 'x', siteID: 's', deployID: 'd' })).toString('base64');
+  Object.assign(process.env, { ROSTER_ICS_URL: 'https://k/x', ROSTER_CODE: 'geheim-1234', ROSTER_GUEST_CODE: 'gast-5678' }); let adsb = 0;
+  globalThis.fetch = async (a, o) => { const u = String(a.url || a); if (u.startsWith(b)) return f0(a, o); if (u.includes('adsb.fi')) { adsb++; return Response.json({ ac: [] }); } return new Response(ICS); };
+  const h = (await import('../netlify/functions/watch-api.mjs')).default, q = (method, hd) => h(new Request('http://x/', { method, headers: hd }));
+  assert.equal((await q('GET', { 'x-watch': 'ABCD2345' })).status, 401); assert.equal((await q('POST', { 'x-watch': 'ABCD2345', 'x-roster-code': 'falsch' })).status, 401);
+  assert.equal((await q('POST', { 'x-watch': 'kurz', 'x-roster-code': 'geheim-1234' })).status, 400);
+  assert.equal((await q('POST', { 'x-watch': 'abcd 2345', 'x-roster-code': 'geheim-1234' })).status, 200); assert.equal((await q('POST', { 'x-watch': 'GAST2345', 'x-roster-code': 'gast-5678' })).status, 200);
+  assert.equal((await q('GET', { 'x-watch': 'ABCD2345', 'x-background': '1' })).status, 200); assert.equal(adsb, 0);
+  assert.equal((await (await q('GET', { 'x-watch': 'ABCD2345' })).json()).o, 1); assert.equal(adsb, 1);
+  assert.equal((await (await q('GET', { 'x-watch': 'GAST2345' })).json()).o, 0);
+  process.env.ROSTER_GUEST_CODE = 'neuer-gast'; assert.equal((await q('GET', { 'x-watch': 'GAST2345' })).status, 401); assert.equal((await q('GET', { 'x-watch': 'ABCD2345' })).status, 200);
+  await q('DELETE', { 'x-roster-code': 'geheim-1234' }); assert.equal((await q('GET', { 'x-watch': 'ABCD2345' })).status, 401);
+  globalThis.fetch = f0; await srv.stop();
 });

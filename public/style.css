@@ -101,7 +101,11 @@ dialog fieldset p{margin:0 0 .8rem}
 .info{font-size:.85rem}
 #dutyok{background:var(--act);color:#fff;border-color:var(--act);font-weight:700}
 #dutyoff{color:var(--m);margin-top:.4rem}
-#full{margin-top:.4rem}
+#full,#watchoff{margin-top:.4rem}
+dialog .pair{margin-top:0}
+dialog .pair input{min-width:0;flex:1}
+dialog .pair button{flex:none}
+
 dialog div{display:flex;justify-content:flex-end;gap:.5rem;margin-top:1rem}
 @media(max-width:1180px){header{gap:.8rem 1.2rem;flex-wrap:wrap}#stats{order:5;flex-basis:100%;justify-content:space-between;gap:1rem}.brand{flex:1}}
 @media(max-width:900px),(orientation:portrait){main{grid-template:minmax(0,1fr) minmax(0,1.35fr) auto/minmax(0,1fr)}#fleet{grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr))}}

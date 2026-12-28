@@ -2,6 +2,8 @@
   command = "echo ok"
   publish = "public"
   functions = "netlify/functions"
+  # Änderungen nur an der Garmin-App lösen keinen Deploy aus (spart Credits)
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- public netlify netlify.toml package.json package-lock.json"
 
 [build.environment]
   NODE_VERSION = "22"

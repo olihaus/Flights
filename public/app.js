@@ -265,7 +265,7 @@ document.addEventListener('pointerdown', () => { const w = idle(); touched = Dat
 /* ---------- Bedienung ---------- */
 function refreshAll() { applyDuty(); atLive = atPlan = 0; loadLive(); loadPlan(); }
 const DUTY = { setup: 'In Netlify fehlen ROSTER_ICS_URL oder ROSTER_CODE (mindestens 8 Zeichen).', code: 'Der Code stimmt nicht. Bitte nochmals eingeben.', calendar: 'Der Kalender ist gerade nicht erreichbar. Angezeigt wird der letzte bekannte Stand.' };
-$('#set').onclick = () => { $('#dutymsg').textContent = dutyErr ? DUTY[dutyErr] : dutyCode ? (who.guest ? `Verbunden als Gast${who.name ? ' von ' + who.name : ''}.` : 'Dein Dienstplan ist verbunden.') : 'Mit deinem Code oder einem Gäste-Code werden die Flüge aus dem Dienstplan hervorgehoben.'; $('#tz').checked = utc; $('#dutycode').value = ''; $('#dutycode').placeholder = dutyCode ? 'Code gespeichert' : 'Code'; $('#dutyonly').checked = only; $('#dutyoff').hidden = !dutyCode; $('#dutybox').returnValue = ''; $('#dutybox').showModal(); };
+$('#set').onclick = () => { $('#dutymsg').textContent = dutyErr ? DUTY[dutyErr] : dutyCode ? (who.guest ? `Verbunden als Gast${who.name ? ' von ' + who.name : ''}.` : 'Dein Dienstplan ist verbunden.') : 'Mit deinem Code oder einem Gäste-Code werden die Flüge aus dem Dienstplan hervorgehoben.'; $('#tz').checked = utc; $('#watchset').hidden = !dutyCode; $('#dutycode').value = ''; $('#dutycode').placeholder = dutyCode ? 'Code gespeichert' : 'Code'; $('#dutyonly').checked = only; $('#dutyoff').hidden = !dutyCode; $('#dutybox').returnValue = ''; $('#dutybox').showModal(); };
 $('#dutycode').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#dutyok').click(); } };
 $('#dutybox').onclose = async () => {
   const v = $('#dutybox').returnValue, c = $('#dutycode').value.trim();
@@ -278,6 +278,15 @@ $('#dutybox').onclose = async () => {
     else { only = want; mem.set('only', want ? '1' : '0'); mem.set('dutyCode', dutyCode); reload(); follow && fit(); }
   }
 };
+const WATCH = { code: 'Bitte zuerst den Dienstplan verbinden.', id: 'Das ist kein gültiger Uhr-Code. Er hat 8 Zeichen.', voll: 'Es sind schon 8 Uhren verbunden. Trenne zuerst die alten.' };
+async function pairWatch(method, id) {
+  let e = null; try { const r = await fetch('/api/watch', { method, headers: { 'x-roster-code': dutyCode || '', 'x-watch': id } }); if (!r.ok) e = (await r.json().catch(() => ({}))).error || '-'; } catch { e = '-'; }
+  $('#watchmsg').textContent = e ? WATCH[e] || 'Das hat nicht geklappt. Bitte später nochmals versuchen.' : method === 'POST' ? 'Verbunden. Drücke auf der Uhr START.' : 'Alle deine Uhren sind getrennt.';
+  if (!e) $('#watchid').value = '';
+}
+$('#watchok').onclick = () => pairWatch('POST', $('#watchid').value.replace(/[^a-z0-9]/gi, ''));
+$('#watchoff').onclick = () => pairWatch('DELETE', '');
+$('#watchid').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#watchok').click(); } };
 $('#tz').onchange = () => { utc = $('#tz').checked; mem.set('utc', utc ? '1' : '0'); clock(); drawAll(); };
 $('#fit').onclick = () => setFollow(true);
 $('#rows').onclick = e => { if (e.target.closest('#toggle')) { showDone = $('#toggle').getAttribute('aria-expanded') !== 'true'; drawBoard(); } };
