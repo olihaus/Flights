@@ -78,8 +78,9 @@ function state(f) {
     return { k: 'air', t: f.diverted ? 'Umgeleitet' : 'In der Luft', s: f.eta && !f.noplan ? (dArr > 0 ? `+${dArr} min` : 'pünktlich') : '', c: f.diverted ? 'r' : dArr > 15 ? 'a' : 'g', p, dDep, dArr };
   }
   if (f.bo) return { k: 'taxi', t: 'Off-Block', s: late(dDep), c: 'g', dDep, dArr };
+  if (f.fixed && n > f.sta + 2 * H) return { k: 'done', t: 'Nicht erfasst', s: '', c: 'd', dDep: 0, dArr: 0 };
   if (n > dep + 15 * MIN) return { k: 'plan', t: 'Wartet auf Ist-Zeit', c: 'd', dDep, dArr };
-  return { k: 'plan', t: dDep > 15 ? 'Verspätet' : 'Geplant', s: dDep > 0 ? `+${dDep} min` : '', c: dDep > 15 ? 'a' : 'c', dDep, dArr };
+  return { k: 'plan', t: dDep > 15 ? 'Verspätet' : 'Geplant', s: dDep > 0 ? `+${dDep} min` : f.fixed ? 'Saisonplan' : '', c: dDep > 15 ? 'a' : 'c', dDep, dArr };
 }
 
 /* ---------- Karte ---------- */

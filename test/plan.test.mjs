@@ -208,11 +208,9 @@ test('AeroDataBox: Tagesgrenze und Monatsverbrauch', () => {
 
 test('Enter-Air-Nummern über FlightAware', () => {
   const now = Date.parse('2026-07-10T05:00:00Z'), st = { at: { scheduled: now, full: now, enroute: now, arrivals: now } };
-  assert.deepEqual(decide(st, now, 4.5).calls, ['ENT2620', 'ENT2621']);
   const f = (id, reg, a, b, x) => ({ fa_flight_id: id, ident: 'ENT2620', registration: reg, origin: { code_iata: a }, destination: { code_iata: b }, scheduled_out: z(now + 8 * H), scheduled_in: z(now + 10 * H), ...x });
-  merge(st, 'ENT2620', [f('1', 'HB-JOP', 'PRN', 'STR'), f('2', 'SP-ESA', 'PRN', 'STR'), f('3', null, 'WAW', 'STR')], now); assert.equal(st.diag.ENT2620.length, 3); st.at.ENT2621 = now;
-  assert.deepEqual(Object.values(st.flights).map(q => q.iata), ['E42620']); assert(!decide(st, now + H, 4.5).calls.some(c => c.startsWith('ENT')));
-  assert(decide(st, now + 11 * H, 4.5).calls.includes('ENT2620'));
+  merge(st, 'ENT2620', [f('1', 'HB-JOP', 'PRN', 'STR'), f('2', 'SP-ESA', 'PRN', 'STR'), f('3', null, 'WAW', 'STR')], now); assert.equal(st.diag.ENT2620.length, 3);
+  assert.deepEqual(Object.values(st.flights).map(q => q.foreign), [false, true]); delete st.flights['2'];
   const rest = applyMoves(st.flights, [{ reg: 'HB-JOP', cs: 'ENT2620', t: now + 8.3 * H, off: null, on: now + 9.8 * H, from: 'PRN', to: 'STR' }]); assert.equal(rest.length, 0);
   const live = { a: { reg: 'HB-JOP', cs: 'ENT2620' } }; assert.equal(fromMove({ reg: 'HB-JOP', cs: 'ENT2621', t: now }).iata, 'E42621');
 });
@@ -249,4 +247,25 @@ test('Zubringer für die Uhr', async () => {
   x = g({ eta: T + 2.75 * H }).g; assert.equal(x.c, 3); assert.match(x.h, /^Abflug wohl ab/);
   assert.equal(g({ on: T + 50 * M, bi: T + 55 * M }).g.s, 'Ist da'); assert.equal(g({ to: { code: 'STR' } }).g.s, 'Fliegt zuerst dorthin');
   x = g({}, { bo: T + H }); assert.equal(x.ob, 1); assert.equal(x.g, undefined);
+});
+
+test('Enter Air aus dem Saisonflugplan', async () => {
+  const { fixedFlights, withFixed } = await import('../netlify/lib/plan.mjs'), day = Date.parse('2026-12-29T07:00:00Z'), iso = t => new Date(t).toISOString().slice(0, 16);
+  const [a, b] = fixedFlights(day).filter(f => f.id.endsWith('2026-12-29')); assert.deepEqual([a, b].map(f => [f.iata, iso(f.std), iso(f.sta)]), [['E42620', '2026-12-29T13:35', '2026-12-29T15:35'], ['E42621', '2026-12-29T16:15', '2026-12-29T18:15']]);
+  assert.equal(iso(fixedFlights(Date.parse('2027-07-01T08:00Z')).find(f => f.id === 'fix-ENT2620-2027-07-01').std), '2027-07-01T13:05'); assert.equal(fixedFlights(Date.parse('2028-01-10T08:00Z')).length, 0);
+  // Echte FlightAware-Antwort vom 28.12.: Koordinate statt Pristina, nur Startzeit
+  const st = {}, night = Date.parse('2026-12-28T22:00:00Z');
+  merge(st, 'ENT2620', [{ fa_flight_id: 'e', ident: 'ENT2620', registration: 'HB-JOP', origin: { code: 'L 42.53137 20.91092' }, destination: { code_iata: 'STR' }, scheduled_off: '2026-12-28T13:35:19Z', actual_off: '2026-12-28T13:35:19Z', actual_on: '2026-12-28T15:28:20Z' }], night);
+  const fl = withFixed({ ...st.flights }, night), moves = [{ reg: 'HB-JOP', cs: 'ENT2620', t: Date.parse('2026-12-28T13:45Z'), off: null, on: Date.parse('2026-12-28T15:28Z'), from: 'STR', to: 'STR' }, { reg: 'HB-JOP', cs: 'ENT2621', t: Date.parse('2026-12-28T16:48Z'), off: Date.parse('2026-12-28T16:47Z'), on: null, closed: true, from: 'STR', to: 'STR' }];
+  assert.equal(applyMoves(fl, moves).length, 0); assert(!fl.e);
+  const o = present(fl['fix-ENT2620-2026-12-28'], night), r = present(fl['fix-ENT2621-2026-12-28'], night);
+  assert.equal(o.reg, 'HB-JOP'); assert.equal(iso(o.off), '2026-12-28T13:35'); assert.equal(iso(o.on), '2026-12-28T15:28'); assert(o.bo && o.boE && o.bi);
+  assert.equal(r.reg, 'HB-JOP'); assert.equal(iso(r.on), '2026-12-28T18:15'); assert(r.biE);
+  // Fremdes Flugzeug: an dem Tag nicht zeigen. Während des Fluges geschätzte Ankunft, noch nicht gelandet
+  merge(st, 'ENT2620', [{ fa_flight_id: 'e', ident: 'ENT2620', registration: 'SP-ESA', origin: { code_iata: 'PRN' }, destination: { code_iata: 'STR' }, scheduled_off: '2026-12-28T13:35:19Z' }], night);
+  assert(!withFixed({ ...st.flights }, night)['fix-ENT2620-2026-12-28']);
+  const p = present({ ...b, aoff: b.std + 30 * M }, b.std + H); assert.equal(p.on, null); assert.equal(p.eta, b.std + (30 + 88 + 6) * M);
+  // FlightAware nur nach der Ankunft fragen
+  const d = { at: { scheduled: day, full: day, enroute: day, arrivals: day, ENT2620: day, ENT2621: day }, flights: {} }; assert.deepEqual(decide(d, day + H, 4.5).calls, []);
+  assert(decide(d, a.sta + 20 * M, 4.5).calls.includes('ENT2620')); d.at.ENT2620 = a.sta + 20 * M; assert(!decide(d, a.sta + H, 4.5).calls.includes('ENT2620'));
 });
